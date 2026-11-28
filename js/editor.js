@@ -1486,11 +1486,9 @@ function placeSelMenu() {
   m.innerHTML = acts.map(([a, l, ic]) => `<button data-a="${a}" class="${a === 'del' ? 'danger' : ''}" aria-label="${l}">${icon(ic)}<span>${l}</span></button>`).join('');
   m.querySelectorAll('[data-a]').forEach(btn => btn.onclick = () => selAction(btn.dataset.a));
   const top = Math.max(er.top + 160, p.y - 12);
-  // Zu breit fürs Display (z. B. 4 Knöpfe am iPhone)? Erst enger, dann nur Symbole
-  m.classList.remove('compact', 'icons');
-  const room = er.width - 16;
-  if (m.scrollWidth > room) m.classList.add('compact');
-  if (m.scrollWidth > room) m.classList.add('icons');
+  // Symbol über kleiner Beschriftung (wie iOS); zu breit fürs Display? → enger
+  m.classList.remove('compact');
+  if (m.scrollWidth > er.width - 16) m.classList.add('compact');
   const mw = m.offsetWidth || 300;
   m.style.left = Math.min(er.width - mw / 2 - 8, Math.max(mw / 2 + 8, p.x - er.left)) + 'px';
   m.style.top = (top - er.top) + 'px';
