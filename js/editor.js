@@ -165,7 +165,7 @@ async function leaveDoc() {
   E.ocrGen++; ocrQueue = []; releaseEditOcr();
   if (E.dirtyThumb) await updateThumb();
   toggleScrubber(false);
-  hideSelMenu(); E.tsel = null; hideTselBar(); insp?.reset(); try { window.speechSynthesis?.cancel(); speaking = false; } catch {}
+  E.sel = null; hideSelMenu(); E.tsel = null; hideTselBar(); insp?.reset(); try { window.speechSynthesis?.cancel(); speaking = false; } catch {}
   bm.hidePop(); bm.hideResume();
 }
 let switching = null;
@@ -417,7 +417,7 @@ async function closeEditor() {
   toggleScrubber(false);
   $('editor').classList.remove('open'); $('editor').setAttribute('aria-hidden', 'true');
   document.body.classList.remove('in-editor');
-  hideSelMenu(); E.tsel = null; hideTselBar(); insp?.reset(); try { window.speechSynthesis?.cancel(); speaking = false; } catch {}
+  E.sel = null; hideSelMenu(); E.tsel = null; hideTselBar(); insp?.reset(); try { window.speechSynthesis?.cancel(); speaking = false; } catch {}
   bm.hidePop(); bm.hideResume(); tabs.hide();
   setTimeout(() => { if (!E.open) { $('ed-pages').innerHTML = ''; closePdf(E.pdf); E.pdf = null; } }, 500);
   E.onClose && E.onClose();
@@ -1472,8 +1472,9 @@ function select(id) {
 function hideSelMenu() { $('selmenu').classList.remove('show'); }
 function placeSelMenu() {
   const m = $('selmenu');
-  const o = E.sel && byId(E.sel); if (!o) return hideSelMenu();
+  const o = E.open && E.sel && byId(E.sel); if (!o || !E.pages[o.page]?.svg?.isConnected) return hideSelMenu();
   const b = rbbox(o), svg = E.pages[o.page].svg, ctm = svg.getScreenCTM();
+  if (!ctm) return hideSelMenu();
   const p = new DOMPoint(b.x + b.w / 2, b.y).matrixTransform(ctm);
   const er = $('editor').getBoundingClientRect();
   const acts = [];
@@ -1482,9 +1483,14 @@ function placeSelMenu() {
   if (canRotate(o)) acts.push(['rot', o.rot ? 'Gerade' : 'Drehen', 'rotate']);
   if (['highlight', 'underline', 'strike', 'ink', 'whiteout'].includes(o.type)) acts.push(['color', 'Farbe', 'sliders']);
   acts.push(['del', 'Löschen', 'trash']);
-  m.innerHTML = acts.map(([a, l, ic]) => `<button data-a="${a}" class="${a === 'del' ? 'danger' : ''}">${icon(ic)}${l}</button>`).join('');
+  m.innerHTML = acts.map(([a, l, ic]) => `<button data-a="${a}" class="${a === 'del' ? 'danger' : ''}" aria-label="${l}">${icon(ic)}<span>${l}</span></button>`).join('');
   m.querySelectorAll('[data-a]').forEach(btn => btn.onclick = () => selAction(btn.dataset.a));
   const top = Math.max(er.top + 160, p.y - 12);
+  // Zu breit fürs Display (z. B. 4 Knöpfe am iPhone)? Erst enger, dann nur Symbole
+  m.classList.remove('compact', 'icons');
+  const room = er.width - 16;
+  if (m.scrollWidth > room) m.classList.add('compact');
+  if (m.scrollWidth > room) m.classList.add('icons');
   const mw = m.offsetWidth || 300;
   m.style.left = Math.min(er.width - mw / 2 - 8, Math.max(mw / 2 + 8, p.x - er.left)) + 'px';
   m.style.top = (top - er.top) + 'px';
