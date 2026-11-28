@@ -192,29 +192,28 @@ ${S} .pgf-sh{animation:pgfs${id}_${g} linear both;animation-timeline:--pgfv}`;
   };
 
   // ---------- Gesten ----------
-  // Touch: waagerecht scrollt der Browser selbst (touch-action: pan-x). Hier nur:
-  // hochschnippen (senkrecht) und Tippen. Maus (Windows): Ziehen per JS.
+  // Finger: waagerecht scrollt der Browser selbst. Hochschnippen läuft über Touch-Ereignisse –
+  // Safari bricht Pointer-Ereignisse in Scroll-Bereichen ab; touchmove mit preventDefault
+  // hält dagegen das native Scrollen an, sobald die Geste nach oben geht. Maus (Windows): Pointer.
   let drag = null;
-  sc.addEventListener('pointerdown', e => {
-    if (e.button > 0) return;
-    const mouse = e.pointerType === 'mouse';
-    drag = { id: e.pointerId, mouse, x: e.clientX, y: e.clientY, sl: sc.scrollLeft, vx: 0, vy: 0, lx: e.clientX, ly: e.clientY, lt: performance.now(), mode: null, dy: 0, dx: 0, moving: performance.now() - lastScroll < 120 };
-    if (mouse) { try { sc.setPointerCapture(e.pointerId); } catch {} }
-  });
-  sc.addEventListener('pointermove', e => {
-    if (!drag || e.pointerId !== drag.id) return;
-    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  const start = (x, y, mouse, id) => {
+    drag = { id, mouse, x, y, sl: sc.scrollLeft, vx: 0, vy: 0, lx: x, ly: y, lt: performance.now(), mode: null, dy: 0, dx: 0, moving: performance.now() - lastScroll < 120 };
+  };
+  // → true, wenn das native Scrollen für diese Bewegung unterdrückt werden soll
+  const move = (x, y) => {
+    const dx = x - drag.x, dy = y - drag.y;
+    const upish = dy < 0 && Math.abs(dy) > Math.abs(dx) * 1.3;
     if (!drag.mode && Math.hypot(dx, dy) > 8) {
-      drag.mode = dy < 0 && Math.abs(dy) > Math.abs(dx) * 1.3 ? 'up' : 'x';
+      drag.mode = upish ? 'up' : 'x';
       if (drag.mode === 'x' && drag.mouse) root.classList.add('drag');
       if (drag.mode === 'up') {
         const p = o.list()[cur], c = p && cards.get(p.key);
-        if (!c) { drag.mode = 'none'; return; }
-        drag.card = c; c.drag = true; c.el.style.animation = 'none'; c.el.style.transition = 'none';
+        if (!c || drag.moving) drag.mode = 'none';
+        else { drag.card = c; c.drag = true; c.el.style.animation = 'none'; c.el.style.transition = 'none'; }
       }
     }
     const now = performance.now(), dt = Math.max(1, now - drag.lt);
-    drag.vx = (e.clientX - drag.lx) / dt; drag.vy = (e.clientY - drag.ly) / dt; drag.lx = e.clientX; drag.ly = e.clientY; drag.lt = now;
+    drag.vx = (x - drag.lx) / dt; drag.vy = (y - drag.ly) / dt; drag.lx = x; drag.ly = y; drag.lt = now;
     if (drag.mode === 'x' && drag.mouse) sc.scrollLeft = drag.sl - dx;
     else if (drag.mode === 'up') {
       const c = drag.card;
@@ -223,30 +222,51 @@ ${S} .pgf-sh{animation:pgfs${id}_${g} linear both;animation-timeline:--pgfv}`;
       c.el.style.transform = `perspective(${PERSP}px) translate3d(${drag.dx.toFixed(1)}px,${drag.dy.toFixed(1)}px,${(k * 40).toFixed(1)}px) rotate(${(drag.dx * 0.05).toFixed(2)}deg)`;
       c.el.style.opacity = 1 - k * 0.5;
     }
-  });
+    return drag.mode === 'up' || drag.mode === 'none' || (!drag.mode && upish);
+  };
   const release = c => {
     c.drag = false;
     c.el.style.animation = ''; c.el.style.transition = ''; c.el.style.opacity = '';
     if (SDA) c.el.style.transform = ''; else placeJS();
   };
-  const up = e => {
-    if (!drag || e.pointerId !== drag.id) return;
-    const d = drag; drag = null;
+  const end = (cancel, target) => {
+    const d = drag; drag = null; if (!d) return;
     if (d.mode === 'x') {
       if (d.mouse) { root.classList.remove('drag'); go(Math.round(posNow() - d.vx * 3.2)); }
       return;
     }
     if (d.mode === 'up') {
-      if (e.type !== 'pointercancel' && (d.dy < -90 || (d.vy < -0.6 && d.dy < -24))) { del(d); return; }
+      if (!cancel && (d.dy < -90 || (d.vy < -0.6 && d.dy < -24))) { del(d); return; }
       release(d.card); return;
     }
-    if (d.mode || e.type === 'pointercancel' || d.moving) return;
+    if (d.mode || cancel || d.moving) return;
     // Tippen auf eine Nachbarseite → dorthin
-    const slot = e.target.closest?.('.pgf-slot');
+    const slot = target?.closest?.('.pgf-slot');
     const k = slot ? liveSlots().indexOf(slot) : -1;
     if (k >= 0 && k !== cur) { haptic(); go(k); }
   };
-  sc.addEventListener('pointerup', up); sc.addEventListener('pointercancel', up);
+  // Finger
+  const tp = e => [...e.changedTouches].find(t => t.identifier === drag?.id);
+  sc.addEventListener('touchstart', e => {
+    if (drag) { if (!drag.mouse) end(true); return; }        // zweiter Finger → abbrechen
+    const t = e.changedTouches[0]; start(t.clientX, t.clientY, false, t.identifier);
+  }, { passive: true });
+  sc.addEventListener('touchmove', e => {
+    if (!drag || drag.mouse) return;
+    const t = tp(e); if (!t) return;
+    if (move(t.clientX, t.clientY) && e.cancelable) e.preventDefault();
+  }, { passive: false });
+  sc.addEventListener('touchend', e => { if (drag && !drag.mouse && tp(e)) { const t = tp(e); end(false, document.elementFromPoint(t.clientX, t.clientY)); } });
+  sc.addEventListener('touchcancel', () => { if (drag && !drag.mouse) end(true); });
+  // Maus / Stift
+  sc.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'touch' || e.button > 0 || drag) return;
+    start(e.clientX, e.clientY, true, e.pointerId);
+    try { sc.setPointerCapture(e.pointerId); } catch {}
+  });
+  sc.addEventListener('pointermove', e => { if (drag?.mouse && e.pointerId === drag.id) move(e.clientX, e.clientY); });
+  const pend = e => { if (drag?.mouse && e.pointerId === drag.id) end(e.type === 'pointercancel', e.target); };
+  sc.addEventListener('pointerup', pend); sc.addEventListener('pointercancel', pend);
   root.addEventListener('keydown', e => {
     if (e.key === 'ArrowLeft') { e.preventDefault(); go(cur - 1); }
     if (e.key === 'ArrowRight') { e.preventDefault(); go(cur + 1); }
