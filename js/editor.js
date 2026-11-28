@@ -9,6 +9,7 @@ import { signatureSheet, stampSheet, freshStamp } from './assets.js';
 import { analyzeAll, blankReview, duplexOrder } from './pageorder.js';
 import { initScrubber, toggleScrubber, scrubberReset, scrubberSync } from './scrubber.js';
 import { settings } from './settings.js';
+import { createPageFlow } from './pageflow.js';
 import { ocrEditItems, releaseEditOcr } from './ocr.js';
 import { initBookmark, ringHtml, setRing } from './bookmark.js';
 import { initTabs } from './doctabs.js';
@@ -2231,17 +2232,20 @@ async function fixSheet() {
 // ======================= Seiten verwalten =======================
 let pgKey = 0;
 async function pageManager() {
-  let order = E.infos.map((_, i) => ({ i, rot: 0 }));
+  let order = E.infos.map((_, i) => ({ i, rot: 0 })), flow = null;
   const thumbs = [];
   for (let i = 0; i < E.infos.length; i++) thumbs[i] = await renderThumb(E.pdf, i + 1, 180);
   let blank = null;            // Vorlage für neue Seiten am Ende ({ tpl, n, … }) oder null
   sheet({
     title: 'Seiten verwalten',
-    html: `<p class="pm-tip">Tipp: Seite kurz halten und nach oben wegschnippen zum Löschen.</p><div class="pm-tools"><button class="chip" data-findblank>${icon('pageBlank')} Leere Seiten finden</button><button class="chip" data-duplex>${icon('duplex')} Duplex sortieren</button></div>
+    html: `<div class="pm-bar"><p class="pm-tip" data-tip></p><div class="seg pm-view" data-view><button data-v="grid">${icon('grid')}Raster</button><button data-v="flow">${icon('coverflow')}Cover-Flow</button></div></div>
+      <div class="pm-tools"><button class="chip" data-findblank>${icon('pageBlank')} Leere Seiten finden</button><button class="chip" data-duplex>${icon('duplex')} Duplex sortieren</button></div>
       <div class="page-grid no-swipe" data-grid></div>
+      <div class="pm-flow" data-flow hidden></div>
       <div class="btn-row"><button class="btn" data-blank>${icon('plus')} Leere Seite</button><button class="btn primary" data-ok>${icon('check')} Übernehmen</button></div>`,
+    onClose: () => flow?.destroy(),
     onMount(el, api) {
-      const grid = el.querySelector('[data-grid]');
+      const grid = el.querySelector('[data-grid]'), flowEl = el.querySelector('[data-flow]');
       let analysis = null;
       el.querySelector('[data-findblank]').onclick = async () => {
         haptic();
@@ -2340,7 +2344,43 @@ async function pageManager() {
         };
         pg.addEventListener('touchend', end); pg.addEventListener('touchcancel', end);
       };
+      // ---------- Ansicht: Raster oder Cover-Flow (Wahl wird gemerkt) ----------
+      const flowOps = {
+        list: () => order,
+        thumb: p => thumbs[p.i],
+        hi: p => renderThumb(E.pdf, p.i + 1, 560),
+        size: p => ({ w: E.infos[p.i].w, h: E.infos[p.i].h }),
+        onMove(k, dir) {
+          const j = k + dir; if (j < 0 || j >= order.length) return;
+          [order[k], order[j]] = [order[j], order[k]]; render(); flow.refresh(j);
+          toast(`Seite jetzt an Position ${j + 1}`);
+        },
+        onRotate(k) { const p = order[k]; if (!p) return; p.rot = (p.rot + 90) % 360; render(); flow.refresh(k, true); },
+        onCopy(k) {
+          const p = order[k]; if (!p) return;
+          order.splice(k + 1, 0, { i: p.i, rot: p.rot }); render(); flow.refresh(k + 1);
+          toast('Seite kopiert – zum Speichern „Übernehmen“');
+        },
+        async onDelete(k) {
+          if (order.length <= 1) { toast('Mindestens eine Seite muss bleiben', true); return false; }
+          await new Promise(r => setTimeout(r, 200));
+          order.splice(k, 1); render(); flow.refresh(Math.min(k, order.length - 1));
+          return true;
+        },
+      };
+      const setView = v => {
+        settings.set('pmView', v);
+        el.querySelectorAll('[data-view] button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+        const isFlow = v === 'flow';
+        grid.hidden = isFlow; flowEl.hidden = !isFlow;
+        el.querySelector('[data-tip]').textContent = isFlow
+          ? 'Wischen zum Blättern · hochschnippen = löschen'
+          : 'Seite halten und hochschnippen = löschen';
+        if (isFlow) { if (!flow) flow = createPageFlow(flowEl, flowOps); else flow.refresh(flow.cur, true); }
+      };
+      el.querySelectorAll('[data-view] button').forEach(b => b.onclick = () => { haptic(); setView(b.dataset.v); });
       render();
+      setView(settings.get('pmView') === 'grid' ? 'grid' : 'flow');
       el.querySelector('[data-blank]').onclick = async () => {
         const { paperSheet, SIZES } = await import('./paper.js');
         const last = E.infos[order[order.length - 1]?.i ?? 0] || E.infos[0];
