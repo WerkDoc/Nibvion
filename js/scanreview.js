@@ -131,6 +131,10 @@ export function scanReview(opts) {
     z.img.style.transition = instant ? 'none' : 'transform .28s var(--ease), opacity .2s';
     z.img.style.transform = '';
     z.pg.classList.remove('zoomed'); stage.classList.remove('zooming');
+    // Drehpunkt (oben links, nur fürs Zoomen) und Übergang wieder entfernen – sonst dreht
+    // „Drehen“ danach um die Ecke statt um die Mitte
+    const clean = () => { if (Z && Z.img === z.img) return; z.img.style.transformOrigin = ''; z.img.style.transition = ''; };
+    if (instant) clean(); else setTimeout(clean, 300);
     const it = items[z.i];
     if (it && z.img.dataset.hi) { delete z.img.dataset.hi; z.img.src = preview(it); }
   }
@@ -514,6 +518,7 @@ export function scanReview(opts) {
     if (t === 'rot') {
       if (it._spin) return; it._spin = true; haptic();
       const pg = stage.querySelector(`.rv-page[data-i="${cur}"]`), img = pg && pg.querySelector('img[src]');
+      if (img) { img.style.transformOrigin = ''; img.style.transition = ''; img.style.transform = ''; }   // Reste vom Zoomen
       const apply = () => { it.rot = ((it.rot || 0) + 90) % 360; drawVisible(); renderFilters(); return img && imgLoaded(img); };
       if (img) { const cs = getComputedStyle(pg); await spinRotate(img, pg.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), pg.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom), apply); }
       else apply();
