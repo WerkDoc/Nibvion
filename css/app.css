@@ -238,6 +238,10 @@ svg.layer .eraser-dot { fill: rgba(255,106,91,.15); stroke: var(--accent); strok
 .selmenu button:active { background: rgba(255,255,255,.1); }
 .selmenu .ico { width: 17px; height: 17px; }
 .selmenu .danger { color: #ff7b85; }
+.selmenu { max-width: calc(100% - 16px); }
+.selmenu.compact button { padding: 11px 10px; font-size: 13px; gap: 5px; }
+.selmenu.icons button { flex-direction: column; gap: 3px; padding: 8px 12px 7px; font-size: 11px; }
+.selmenu.icons .ico { width: 19px; height: 19px; }
 
 /* ---------- Sheets ---------- */
 .backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: calc(100 + var(--sd, 0) * 2); opacity: 0; transition: opacity .3s; }
