@@ -1600,6 +1600,40 @@ svg.layer .handle-ic { fill: none; stroke: #fff; stroke-width: 1.6; stroke-linec
 
 /* --- Seiten verwalten: anheben & wegschnippen --- */
 .pm-tip { color: var(--text3); font-size: 12.5px; margin: -4px 2px 10px; }
+/* Seiten verwalten: Raster / Cover-Flow umschalten */
+.pm-bar { display: flex; align-items: center; gap: 10px; margin: -4px 0 10px; }
+.pm-bar .pm-tip { flex: 1; min-width: 0; margin: 0 2px; line-height: 1.3; }
+.pm-bar .seg { flex: none; }
+.pm-view button { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.pm-view .ico { width: 16px; height: 16px; }
+/* Cover-Flow (js/pageflow.js) */
+.pm-flow { margin: 0 0 4px; }
+.pgf { position: relative; height: max(220px, min(430px, calc(88vh - 450px))); perspective: 900px; perspective-origin: 50% 42%; overflow: hidden; margin: 0 -18px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; outline: none; cursor: grab; }
+.pgf:active { cursor: grabbing; }
+.pgf-stage { position: absolute; inset: 0; transform-style: preserve-3d; }
+.pgf-card { --shade: 0; position: absolute; left: 50%; border-radius: 5px; background: #fff; overflow: hidden; will-change: transform, opacity; backface-visibility: hidden; -webkit-backface-visibility: hidden;
+  box-shadow: 0 18px 36px rgba(0,0,0,.28), 0 2px 6px rgba(0,0,0,.15);
+  -webkit-box-reflect: below 6px linear-gradient(transparent 72%, rgba(255,255,255,.2));
+  transition: width .38s var(--spring), height .38s var(--spring), margin-left .38s var(--spring), top .38s var(--spring), box-shadow .25s; }
+.pgf-card img { position: absolute; left: 50%; top: 50%; max-width: none; display: block; background: #fff; pointer-events: none; transition: transform .38s var(--spring), width .38s var(--spring), height .38s var(--spring); }
+.pgf-card::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(0,0,0,.45), rgba(0,0,0,.08)); opacity: var(--shade); pointer-events: none; }
+.pgf-card.mid { box-shadow: 0 24px 50px rgba(0,0,0,.32), 0 0 0 2.5px var(--accent); }
+.pgf-num { position: absolute; left: 7px; bottom: 7px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: rgba(20,22,26,.72); color: #fff; font-size: 11.5px; font-weight: 700; display: grid; place-items: center; z-index: 1; }
+.pgf-cap { text-align: center; margin-top: 2px; }
+.pgf-cap b { display: block; font-size: 16.5px; font-weight: 700; }
+.pgf-cap span { font-size: 12.5px; color: var(--text3); }
+.pgf-acts { display: flex; justify-content: center; gap: 8px; margin: 12px 0 2px; }
+.pgf-acts button { display: flex; flex-direction: column; align-items: center; gap: 5px; width: 62px; font-size: 11.5px; font-weight: 600; color: var(--text2); transition: opacity .2s; }
+.pgf-acts .ico { box-sizing: content-box; width: 22px; height: 22px; padding: 13px; border-radius: 16px; background: var(--card-3d, var(--card)); box-shadow: var(--depth); color: var(--text); transition: transform .2s var(--spring); }
+.pgf-acts button:active .ico { transform: scale(.9); }
+.pgf-acts button:disabled { opacity: .35; }
+.pgf-acts .del .ico { color: var(--danger); }
+.pgf-strip { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 10px 18px 8px; margin: 4px -18px 6px; }
+.pgf-strip::-webkit-scrollbar { display: none; }
+.pgf-th { flex: none; width: 38px; height: 52px; border-radius: 4px; overflow: hidden; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.2); outline: 2px solid transparent; outline-offset: 2px; display: grid; place-items: center; transition: outline-color .2s, transform .25s var(--spring); }
+.pgf-th img { width: 100%; height: 100%; object-fit: contain; transition: transform .35s var(--spring); }
+.pgf-th.on { outline-color: var(--accent); transform: translateY(-3px); }
+.desk .pgf-acts button:hover .ico { transform: translateY(-2px); }
 .pg { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .pg.lift .pg-img { will-change: transform, opacity; }
 .pg.lift .pg-img { box-shadow: 0 14px 30px rgba(0,0,0,.4); transition: transform .3s var(--spring), box-shadow .3s; }
