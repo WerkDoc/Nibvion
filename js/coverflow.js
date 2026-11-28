@@ -1,143 +1,182 @@
-// ================= 3D-Cover-Flow (Startseite „Zuletzt“, Seiten verwalten) =================
-// Die mittlere Karte steht groß im Fokus, Nachbarn kippen per CSS-3D (perspective/rotateY) weg.
-// Wischen mit Trägheit, Einrasten per gedämpfter Feder. Nur transform/opacity → GPU, 60 FPS.
-// coverFlow(host, items, { cover(item) → HTML, caption(item) → HTML, onOpen(i), onMore(i), start })
+// ================= 3D-Cover-Flow (Startseite „Zuletzt“) =================
+// Die mittlere Karte steht groß im Fokus, Nachbarn kippen in 3D weg.
+// Blättern = natives Scrollen mit Einrasten (Schwung wie iOS). Die 3D-Lage hängt per
+// CSS-Scroll-Animation (animation-timeline: view) direkt an der Scroll-Position – ohne JS pro Bild,
+// auf dem iPhone mit voller Bildrate. Ältere Browser: dieselben Werte per JS beim Scrollen.
+// Gleiches Prinzip wie js/pageflow.js.
+// coverFlow(host, items, { cover(item) → HTML, caption(item) → HTML, onOpen(i), onMore(i), onFocus(i), start })
 
 import { haptic } from './ui.js';
 import { reducedMotion } from './fx.js';
 
-const VIS = 5;                       // so viele Karten links/rechts werden gezeichnet
+const VIS = 5;            // so viele Karten links/rechts sind sichtbar
+const D = VIS + 0.5;      // Reichweite der Scroll-Animation (in Karten)
+const PERSP = 900;
+let uid = 0;
+
+const SDA = (() => { try { return CSS.supports('animation-timeline: view()') && CSS.supports('view-timeline-inset: 0px'); } catch { return false; } })();
 
 export function coverFlow(host, items, opt = {}) {
-  host.innerHTML = `<div class="cf" tabindex="0" role="listbox" aria-label="${opt.label || 'Dokumente'}">
-      <div class="cf-stage"></div>
+  const id = ++uid;
+  host.innerHTML = `<div class="cf${SDA ? ' sda' : ''}" data-cf="${id}" tabindex="0" role="listbox" aria-label="${opt.label || 'Dokumente'}">
+      <div class="cf-sc"><div class="cf-track"></div></div>
     </div>
     <div class="cf-cap" aria-live="polite"></div>
-    <div class="cf-dots"></div>`;
-  const root = host.querySelector('.cf'), stage = host.querySelector('.cf-stage'), cap = host.querySelector('.cf-cap'), dots = host.querySelector('.cf-dots');
+    <div class="cf-dots"></div>
+    <style data-kf></style>`;
+  const root = host.querySelector('.cf'), sc = host.querySelector('.cf-sc'), track = host.querySelector('.cf-track');
+  const cap = host.querySelector('.cf-cap'), dots = host.querySelector('.cf-dots'), kfEl = host.querySelector('[data-kf]');
   const n = items.length;
-  const cards = items.map((it, i) => {
+  const slots = [], cards = [], shades = [];
+  items.forEach((it, i) => {
+    const s = document.createElement('div'); s.className = 'cf-slot';
     const c = document.createElement('button');
     c.className = 'cf-card'; c.dataset.i = i; c.setAttribute('role', 'option');
-    c.innerHTML = opt.cover ? opt.cover(it, i) : '';
-    stage.appendChild(c);
-    return c;
+    c.innerHTML = (opt.cover ? opt.cover(it, i) : '') + '<i class="cf-sh"></i>';
+    s.appendChild(c); track.appendChild(s);
+    slots.push(s); cards.push(c); shades.push(c.lastChild);
   });
   dots.innerHTML = n > 1 && n <= 24 ? items.map(() => '<i></i>').join('') : '';
   const dotEls = [...dots.children];
 
-  let pos = Math.max(0, Math.min(n - 1, opt.start || 0)), vel = 0, target = pos, raf = 0, focus = -1, W = 0;
   const reduced = reducedMotion();
+  let W = 320, SW = 320, SP = 96, cw = 150, focus = -1, dead = false, lastScroll = 0, kfGen = 0;
 
-  const measure = () => { W = Math.min(root.clientWidth || 320, 520); };
-  // Karte bei Abstand d (in Karten) zur Mitte: weich zwischen „flach im Fokus“ und „weggekippt“
-  function layout() {
-    const cw = W * 0.46, spread = cw * 0.62, step = cw * 0.24;
+  // Lage der Karte bei Abstand d (in Karten) zur Mitte – bezogen auf ihren eigenen Platz.
+  // Nachgebildet wird ein gemeinsamer Fluchtpunkt in der Mitte.
+  const look = d => {
+    const a = Math.abs(d), s = Math.sign(d), k = Math.min(1, a);
+    const spread = cw * 0.62, step = cw * 0.24;
+    const x = s * (k * spread + Math.max(0, a - 1) * step);
+    const z = -k * cw * 0.55 - Math.max(0, a - 1) * 18;
+    const rel = x - d * SP * (PERSP - z) / PERSP;
+    return {
+      tf: `perspective(${PERSP}px) translate3d(${rel.toFixed(2)}px,0,${z.toFixed(2)}px) rotateY(${(-s * k * 58).toFixed(2)}deg)`,
+      op: a > VIS - 1 ? Math.max(0, Math.min(1, (D - a) / 1.5)) : 1,
+      sh: k * 0.45,
+      zi: Math.round(100 - a * 10),
+    };
+  };
+
+  const measure = () => {
+    SW = sc.clientWidth || 320;
+    W = Math.min(SW, 520);
+    cw = Math.min(innerWidth * 0.46, 240);
+    SP = W * 0.3;
+    track.style.setProperty('--sp', SP + 'px');
+    track.style.setProperty('--pad', (SW - SP) / 2 + 'px');
+    if (!SDA) return;
+    const R = D * SP, inset = R - SW / 2 - SP / 2;
+    track.style.setProperty('--vin', (-inset).toFixed(2) + 'px');
+    const g = ++kfGen, steps = [];
+    for (let d = D; d >= -D - 1e-9; d -= 0.25) steps.push(+d.toFixed(2));
+    const pct = d => ((R - d * SP) / (2 * R) * 100).toFixed(3) + '%';
+    const kc = steps.map(d => { const l = look(d); return `${pct(d)}{transform:${l.tf};opacity:${l.op.toFixed(3)}}`; }).join('');
+    const ks = steps.map(d => `${pct(d)}{opacity:${look(d).sh.toFixed(3)}}`).join('');
+    const kz = steps.map(d => `${pct(d)}{z-index:${look(d).zi}}`).join('');
+    const S = `[data-cf="${id}"]`;
+    kfEl.textContent = `@keyframes cfc${id}_${g}{${kc}}@keyframes cfs${id}_${g}{${ks}}@keyframes cfz${id}_${g}{${kz}}
+${S} .cf-slot{animation:cfz${id}_${g} linear both;animation-timeline:--cfv}
+${S} .cf-card{animation:cfc${id}_${g} linear both;animation-timeline:--cfv}
+${S} .cf-sh{animation:cfs${id}_${g} linear both;animation-timeline:--cfv}`;
+  };
+
+  // Ohne Scroll-Animationen: Lage per JS (aus der echten Lage des Slots)
+  const placeJS = () => {
+    const mid = sc.scrollLeft + SW / 2;
     for (let i = 0; i < n; i++) {
-      const c = cards[i], d = i - pos, ad = Math.abs(d);
-      if (ad > VIS + 0.5) { if (c.style.visibility !== 'hidden') c.style.visibility = 'hidden'; continue; }
-      c.style.visibility = '';
-      const k = Math.min(1, ad), s = Math.sign(d);
-      const x = s * (k * spread + Math.max(0, ad - 1) * step);
-      const z = -k * cw * 0.55 - Math.max(0, ad - 1) * 18;
-      const ry = -s * k * 58;
-      c.style.transform = `translate3d(${x.toFixed(1)}px,0,${z.toFixed(1)}px) rotateY(${ry.toFixed(2)}deg)`;
-      c.style.zIndex = String(100 - Math.round(ad * 10));
-      c.style.opacity = ad > VIS - 1 ? Math.max(0, VIS + 0.5 - ad) / 1.5 : 1;
-      c.style.setProperty('--shade', (k * 0.45).toFixed(3));
+      const s = slots[i], d = (s.offsetLeft + s.offsetWidth / 2 - mid) / SP;
+      if (Math.abs(d) > D + 1) { if (cards[i].style.visibility !== 'hidden') cards[i].style.visibility = 'hidden'; continue; }
+      cards[i].style.visibility = '';
+      const l = look(d);
+      cards[i].style.transform = l.tf; cards[i].style.opacity = l.op; shades[i].style.opacity = l.sh; s.style.zIndex = l.zi;
     }
-    const f = Math.round(pos);
-    if (f !== focus && f >= 0 && f < n) {
-      if (focus >= 0) { cards[focus]?.classList.remove('on'); dotEls[focus]?.classList.remove('on'); cards[focus]?.setAttribute('aria-selected', 'false'); }
-      focus = f; cards[f].classList.add('on'); cards[f].setAttribute('aria-selected', 'true'); dotEls[f]?.classList.add('on');
-      cap.innerHTML = opt.caption ? opt.caption(items[f], f) : '';
-      cap.querySelector('[data-cf-more]')?.addEventListener('click', e => { e.stopPropagation(); opt.onMore?.(f); });
-      cap.querySelector('[data-cf-open]')?.addEventListener('click', () => opt.onOpen?.(f));
-      opt.onFocus?.(f);
-    }
-  }
+  };
 
-  // ---- Feder zum Ziel (leicht unterdämpft, ζ≈0.8 → kaum spürbares Nachfedern) ----
-  let last = 0;
-  function tick(now) {
-    const dt = Math.min(0.034, (now - (last || now)) / 1000 || 1 / 60); last = now;
-    const k = 170, c = 2 * 0.8 * Math.sqrt(k);
-    vel += (-k * (pos - target) - c * vel) * dt;
-    pos += vel * dt;
-    if (Math.abs(pos - target) < 0.0015 && Math.abs(vel) < 0.01) { pos = target; vel = 0; layout(); raf = 0; last = 0; return; }
-    layout(); raf = requestAnimationFrame(tick);
-  }
-  function goTo(i, v = vel) {
-    const t = Math.max(0, Math.min(n - 1, Math.round(i)));
-    if (t !== target) haptic();
-    target = t; vel = v;
-    if (reduced) { pos = target; vel = 0; layout(); return; }
-    if (!raf) { last = 0; raf = requestAnimationFrame(tick); }
-  }
+  const setFocus = f => {
+    if (f === focus || f < 0 || f >= n) return;
+    if (focus >= 0) { cards[focus]?.classList.remove('on'); dotEls[focus]?.classList.remove('on'); cards[focus]?.setAttribute('aria-selected', 'false'); }
+    focus = f; cards[f].classList.add('on'); cards[f].setAttribute('aria-selected', 'true'); dotEls[f]?.classList.add('on');
+    cap.innerHTML = opt.caption ? opt.caption(items[f], f) : '';
+    cap.querySelector('[data-cf-more]')?.addEventListener('click', e => { e.stopPropagation(); opt.onMore?.(f); });
+    cap.querySelector('[data-cf-open]')?.addEventListener('click', () => opt.onOpen?.(f));
+    opt.onFocus?.(f);
+  };
+  const posNow = () => sc.scrollLeft / SP;
+  let raf = 0;
+  sc.addEventListener('scroll', () => {
+    lastScroll = performance.now();
+    if (raf) return;
+    raf = requestAnimationFrame(() => {
+      raf = 0; if (dead) return;
+      const f = Math.max(0, Math.min(n - 1, Math.round(posNow())));
+      if (f !== focus) { haptic(); setFocus(f); }
+      if (!SDA) placeJS();
+    });
+  }, { passive: true });
 
-  // ---- Wischen: direkt folgen, beim Loslassen Trägheit hochrechnen und einrasten ----
+  const goTo = (i, smooth = true) => {
+    i = Math.max(0, Math.min(n - 1, Math.round(i)));
+    sc.scrollTo({ left: i * SP, behavior: smooth && !reduced ? 'smooth' : 'auto' });
+  };
+
+  // ---- Maus (Windows): ziehen; Finger scrollen nativ ----
   let drag = null;
-  root.addEventListener('pointerdown', e => {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    cancelAnimationFrame(raf); raf = 0;
-    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, p: pos, moved: false, axis: null, hist: [[performance.now(), e.clientX]] };
+  sc.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    drag = { id: e.pointerId, x: e.clientX, sl: sc.scrollLeft, moved: false, vx: 0, lx: e.clientX, lt: performance.now() };
   });
-  root.addEventListener('pointermove', e => {
+  sc.addEventListener('pointermove', e => {
     if (!drag || e.pointerId !== drag.id) return;
-    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    if (!drag.axis && Math.hypot(dx, dy) > 8) {
-      drag.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
-      if (drag.axis === 'x') { drag.moved = true; try { root.setPointerCapture(e.pointerId); } catch {} }
-      else { drag = null; goTo(pos, 0); return; }            // senkrecht → Seite scrollen lassen
-    }
-    if (drag.axis !== 'x') return;
-    const unit = W * 0.3;
-    let p = drag.p - dx / unit;
-    if (p < 0) p = -Math.pow(-p, 0.6) * 0.5; else if (p > n - 1) p = n - 1 + Math.pow(p - n + 1, 0.6) * 0.5;   // Gummiband
-    pos = p; layout();
-    drag.hist.push([performance.now(), e.clientX]); if (drag.hist.length > 6) drag.hist.shift();
+    const dx = e.clientX - drag.x;
+    if (!drag.moved && Math.abs(dx) > 6) { drag.moved = true; root.classList.add('drag'); try { sc.setPointerCapture(e.pointerId); } catch {} }
+    if (!drag.moved) return;
+    const now = performance.now(); drag.vx = (e.clientX - drag.lx) / Math.max(1, now - drag.lt); drag.lx = e.clientX; drag.lt = now;
+    sc.scrollLeft = drag.sl - dx;
   });
-  const end = e => {
+  const mEnd = e => {
     if (!drag || e.pointerId !== drag.id) return;
     const d = drag; drag = null;
-    if (!d.moved) return goTo(pos, 0);
-    const h = d.hist, a = h[0], b = h[h.length - 1], dt = Math.max(16, b[0] - a[0]);
-    const v = -((b[1] - a[1]) / dt) * 1000 / (W * 0.3);              // Karten pro Sekunde
-    const fresh = performance.now() - b[0] < 80;
-    const proj = pos + (fresh ? v * 0.22 : 0);                         // Trägheit: kurz weiterrollen
-    goTo(proj, fresh ? v : 0);
+    if (d.moved) { root.classList.remove('drag'); goTo(posNow() - d.vx * 3.2); sc._noClick = performance.now(); }
   };
-  root.addEventListener('pointerup', end);
-  root.addEventListener('pointercancel', end);
+  sc.addEventListener('pointerup', mEnd); sc.addEventListener('pointercancel', mEnd);
+  // Tipp: Mitte öffnet, Nachbar springt in die Mitte. Ein Tipp, der nur den Schwung stoppt, zählt nicht.
+  let downAt = 0;
+  sc.addEventListener('pointerdown', () => { downAt = performance.now(); }, { capture: true });
   root.addEventListener('click', e => {
     const c = e.target.closest('.cf-card'); if (!c) return;
-    if (Math.abs(pos - target) > 0.05 && raf) return;
+    if (downAt - lastScroll < 120 || performance.now() - (sc._noClick || 0) < 300) return;
     const i = +c.dataset.i;
-    if (i === Math.round(pos)) opt.onOpen?.(i); else goTo(i, 0);
+    if (i === focus) opt.onOpen?.(i); else { haptic(); goTo(i); }
   });
   root.addEventListener('keydown', e => {
-    if (e.key === 'ArrowRight') { goTo(target + 1, 0); e.preventDefault(); }
-    if (e.key === 'ArrowLeft') { goTo(target - 1, 0); e.preventDefault(); }
-    if (e.key === 'Enter') opt.onOpen?.(Math.round(pos));
+    if (e.key === 'ArrowRight') { goTo(focus + 1); e.preventDefault(); }
+    if (e.key === 'ArrowLeft') { goTo(focus - 1); e.preventDefault(); }
+    if (e.key === 'Enter') opt.onOpen?.(focus);
   });
-  let wheelT = 0;
-  root.addEventListener('wheel', e => {
-    if (Math.abs(e.deltaX) < Math.abs(e.deltaY)) return;
-    e.preventDefault();
-    const now = performance.now(); if (now - wheelT < 160) return; wheelT = now;
-    goTo(target + Math.sign(e.deltaX), 0);
-  }, { passive: false });
-  dots.addEventListener('click', e => { const k = dotEls.indexOf(e.target); if (k >= 0) goTo(k, 0); });
+  dots.addEventListener('click', e => { const k = dotEls.indexOf(e.target); if (k >= 0) goTo(k); });
 
-  const ro = new ResizeObserver(() => { measure(); layout(); });
+  const ro = new ResizeObserver(() => {
+    const f = Math.max(0, focus); measure(); sc.scrollLeft = f * SP; if (!SDA) placeJS();
+  });
   ro.observe(root);
-  measure(); layout();
+  measure();
+  const start = Math.max(0, Math.min(n - 1, opt.start || 0));
+  sc.scrollLeft = start * SP; setFocus(start); if (!SDA) placeJS();
   // Auftritt: Karten fächern sich aus der Mitte auf
-  if (!reduced && n > 1) { const t = pos; pos = Math.min(n - 1, t + 1.4); goTo(t, 0); }
+  if (!reduced && n > 1) {
+    const from = Math.min(n - 1, start + 1.4);
+    sc.style.scrollSnapType = 'none'; sc.scrollLeft = from * SP; if (!SDA) placeJS();
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (dead) return;
+      sc.scrollTo({ left: start * SP, behavior: 'smooth' });
+      setTimeout(() => { if (!dead) sc.style.scrollSnapType = ''; }, 650);
+    }));
+  }
 
   return {
-    goTo: i => goTo(i, 0),
-    get index() { return Math.round(target); },
-    destroy() { cancelAnimationFrame(raf); ro.disconnect(); host.innerHTML = ''; },
+    goTo: i => goTo(i),
+    get index() { return focus; },
+    destroy() { dead = true; cancelAnimationFrame(raf); ro.disconnect(); host.innerHTML = ''; },
   };
 }
