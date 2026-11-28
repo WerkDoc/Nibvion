@@ -29,7 +29,7 @@ import { initLinks, linksSheet } from './links.js';
 import { renameSheet } from './titles.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.58.0';
+export const VERSION = '1.58.1';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -123,6 +123,24 @@ async function openDoc(id, mode = 'view', page = 0) {
   openEditor(id, mode, renderRecents, page);
 }
 
+// Scharfe Titelbilder für den Cover-Flow: erste Seite passend zur Bildschirmauflösung
+// (gespeichertes Vorschaubild ist nur 220 px breit). Nur im Speicher, wird nicht synchronisiert.
+const hdCovers = new Map();
+const hdKey = d => d.id + ':' + (d.updated || 0) + ':' + (d.size || 0);
+async function hdCover(d) {
+  const key = hdKey(d);
+  if (hdCovers.has(key)) return hdCovers.get(key);
+  const f = await db.get('files', d.id); if (!f?.data) return null;
+  const pdf = await loadPdf(f.data);
+  try {
+    const w = Math.round(Math.min(innerWidth * 0.46, 240) * Math.min(3, devicePixelRatio || 1));
+    const url = await renderThumb(pdf, 1, Math.max(300, w));
+    hdCovers.set(key, url);
+    if (hdCovers.size > 24) hdCovers.delete(hdCovers.keys().next().value);
+    return url;
+  } finally { closePdf(pdf); }
+}
+
 // ======================= Start =======================
 const QUICK = [
   { id: 'edit', label: 'PDF bearbeiten', icon: 'textEdit', c: 'c-red' },
@@ -175,9 +193,10 @@ async function renderRecents() {
     const prev = list.dataset.flowId, start = Math.max(0, docs.findIndex(d => d.id === prev));
     recentFlow = coverFlow(list, docs, {
       label: 'Zuletzt geöffnete PDFs', start,
-      cover: d => `<span class="cf-img" style="background-image:url('${d.thumb || ''}')"></span>${d.fav ? `<span class="cf-fav">${icon('heartFill')}</span>` : ''}`,
+      cover: d => `<span class="cf-img" style="background-image:url('${hdCovers.get(hdKey(d)) || d.thumb || ''}')"></span>${d.fav ? `<span class="cf-fav">${icon('heartFill')}</span>` : ''}`,
       caption: d => `<button class="cf-name" data-cf-open>${esc(d.name)}</button><span class="cf-meta">${fmtDate(d.updated)} · ${d.pages || 1} S.${d.objects?.length ? ' · bearbeitet' : ''}</span><button class="doc-more cf-more" data-cf-more aria-label="Mehr">${icon('more')}</button>`,
       onFocus: i => { list.dataset.flowId = docs[i].id; },
+      hd: hdCover,
       onOpen: i => openDoc(docs[i].id),
       onMore: i => docMenu(docs[i]),
     });

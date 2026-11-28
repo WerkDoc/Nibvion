@@ -2352,7 +2352,7 @@ async function pageManager() {
       const flowOps = {
         list: () => order,
         thumb: p => thumbs[p.i],
-        hi: p => renderThumb(E.pdf, p.i + 1, 560),
+        hi: p => renderThumb(E.pdf, p.i + 1, Math.round(Math.min(900, Math.max(560, 300 * (devicePixelRatio || 1))))),   // scharf auch auf 3×-Displays
         size: p => ({ w: E.infos[p.i].w, h: E.infos[p.i].h }),
         onMove(k, dir) {
           const j = k + dir; if (j < 0 || j >= order.length) return;
