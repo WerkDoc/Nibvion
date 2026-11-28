@@ -4,7 +4,8 @@
 // CSS-Scroll-Animation (animation-timeline: view) direkt an der Scroll-Position – ohne JS pro Bild,
 // auf dem iPhone mit voller Bildrate. Ältere Browser: dieselben Werte per JS beim Scrollen.
 // Gleiches Prinzip wie js/pageflow.js.
-// coverFlow(host, items, { cover(item) → HTML, caption(item) → HTML, onOpen(i), onMore(i), onFocus(i), start })
+// coverFlow(host, items, { cover(item) → HTML, caption(item) → HTML, onOpen(i), onMore(i), onFocus(i), start,
+//   hd(item) → Promise<url> – scharfes Titelbild, wird für die Mitte und Nachbarn nachgeladen })
 
 import { haptic } from './ui.js';
 import { reducedMotion } from './fx.js';
@@ -102,6 +103,27 @@ ${S} .cf-sh{animation:cfs${id}_${g} linear both;animation-timeline:--cfv}`;
     cap.querySelector('[data-cf-open]')?.addEventListener('click', () => opt.onOpen?.(f));
     opt.onFocus?.(f);
   };
+  // Scharfe Titelbilder (HD) für die Mitte und die Nachbarn – nacheinander, Mitte zuerst
+  const hdDone = new Set(); let hdBusy = false;
+  const loadHd = async () => {
+    if (!opt.hd || hdBusy || dead) return;
+    const i = [focus, focus + 1, focus - 1, focus + 2, focus - 2].find(j => j >= 0 && j < n && !hdDone.has(j));
+    if (i == null) return;
+    hdDone.add(i); hdBusy = true;
+    try {
+      const url = await opt.hd(items[i], i);
+      const img = !dead && url && cards[i].querySelector('.cf-img');
+      if (img) {
+        const pre = new Image(); pre.src = url;
+        try { await pre.decode(); } catch {}
+        if (!dead) img.style.backgroundImage = `url('${url}')`;
+      }
+    } catch {}
+    hdBusy = false;
+    loadHd();
+  };
+  let hdT = 0;
+  const settleHd = () => { clearTimeout(hdT); hdT = setTimeout(loadHd, 160); };
   const posNow = () => sc.scrollLeft / SP;
   let raf = 0;
   sc.addEventListener('scroll', () => {
@@ -113,6 +135,7 @@ ${S} .cf-sh{animation:cfs${id}_${g} linear both;animation-timeline:--cfv}`;
       if (f !== focus) { haptic(); setFocus(f); }
       if (!SDA) placeJS();
     });
+    settleHd();
   }, { passive: true });
 
   const goTo = (i, smooth = true) => {
@@ -163,6 +186,7 @@ ${S} .cf-sh{animation:cfs${id}_${g} linear both;animation-timeline:--cfv}`;
   measure();
   const start = Math.max(0, Math.min(n - 1, opt.start || 0));
   sc.scrollLeft = start * SP; setFocus(start); if (!SDA) placeJS();
+  setTimeout(loadHd, 700);                                   // nach dem Auftritt
   // Auftritt: Karten fächern sich aus der Mitte auf
   if (!reduced && n > 1) {
     const from = Math.min(n - 1, start + 1.4);
@@ -177,6 +201,6 @@ ${S} .cf-sh{animation:cfs${id}_${g} linear both;animation-timeline:--cfv}`;
   return {
     goTo: i => goTo(i),
     get index() { return focus; },
-    destroy() { dead = true; cancelAnimationFrame(raf); ro.disconnect(); host.innerHTML = ''; },
+    destroy() { dead = true; cancelAnimationFrame(raf); clearTimeout(hdT); ro.disconnect(); host.innerHTML = ''; },
   };
 }
