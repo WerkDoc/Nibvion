@@ -1611,15 +1611,21 @@ svg.layer .handle-ic { fill: none; stroke: #fff; stroke-width: 1.6; stroke-linec
 .pm-view .ico { width: 16px; height: 16px; }
 /* Cover-Flow (js/pageflow.js) */
 .pm-flow { margin: 0 0 4px; }
-.pgf { position: relative; height: max(220px, min(430px, calc(88vh - 450px))); perspective: 900px; perspective-origin: 50% 42%; overflow: hidden; margin: 0 -18px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; outline: none; cursor: grab; }
-.pgf:active { cursor: grabbing; }
-.pgf-stage { position: absolute; inset: 0; transform-style: preserve-3d; }
-.pgf-card { --shade: 0; position: absolute; left: 50%; border-radius: 5px; background: #fff; overflow: hidden; will-change: transform, opacity; backface-visibility: hidden; -webkit-backface-visibility: hidden;
+.pgf { position: relative; height: max(220px, min(430px, calc(88vh - 450px))); overflow: hidden; margin: 0 -18px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; outline: none; }
+/* Natives Scrollen mit Einrasten; 3D-Lage per Scroll-Animation (js/pageflow.js) */
+.pgf-sc { position: absolute; inset: 0; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scroll-padding: 0; touch-action: pan-x; overscroll-behavior-x: contain; scrollbar-width: none; cursor: grab; }
+.pgf-sc::-webkit-scrollbar { display: none; }
+.pgf.drag .pgf-sc { scroll-snap-type: none; cursor: grabbing; }
+.pgf-track { display: flex; height: 100%; width: max-content; padding: 0 var(--pad, 0px); }
+.pgf-slot { position: relative; z-index: 0; flex: none; width: var(--sp, 120px); height: 100%; scroll-snap-align: center; }
+.pgf.sda .pgf-slot { view-timeline: --pgfv inline; view-timeline-inset: var(--vin, 0px); }
+.pgf-card { position: absolute; left: 50%; border-radius: 5px; background: #fff; overflow: hidden; will-change: transform, opacity; backface-visibility: hidden; -webkit-backface-visibility: hidden;
   box-shadow: 0 18px 36px rgba(0,0,0,.28), 0 2px 6px rgba(0,0,0,.15);
   -webkit-box-reflect: below 6px linear-gradient(transparent 72%, rgba(255,255,255,.2));
   transition: width .38s var(--spring), height .38s var(--spring), margin-left .38s var(--spring), top .38s var(--spring), box-shadow .25s; }
+.pgf-card.gone { z-index: 300; pointer-events: none; }
 .pgf-card img { position: absolute; left: 50%; top: 50%; max-width: none; display: block; background: #fff; pointer-events: none; transition: transform .38s var(--spring), width .38s var(--spring), height .38s var(--spring); }
-.pgf-card::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(0,0,0,.45), rgba(0,0,0,.08)); opacity: var(--shade); pointer-events: none; }
+.pgf-sh { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(0,0,0,.45), rgba(0,0,0,.08)); opacity: 0; pointer-events: none; will-change: opacity; }
 .pgf-card.mid { box-shadow: 0 24px 50px rgba(0,0,0,.32), 0 0 0 2.5px var(--accent); }
 .pgf-num { position: absolute; left: 7px; bottom: 7px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: rgba(20,22,26,.72); color: #fff; font-size: 11.5px; font-weight: 700; display: grid; place-items: center; z-index: 1; }
 .pgf-cap { text-align: center; margin-top: 2px; }
