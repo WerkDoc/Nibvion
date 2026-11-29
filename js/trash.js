@@ -30,6 +30,8 @@ export async function purge(ids) {
     await db.del('docs', id); await db.del('files', id); await dropScan(id);
   }
 }
+// Aktenvernichter-Animation vor dem endgültigen Löschen (lädt erst bei Bedarf; Fehler blockieren nie das Löschen)
+async function shredFx(o) { try { const { shred } = await import('./shredder.js'); await shred(o); } catch (e) { console.warn(e); } }
 export async function trashDocs() {
   return (await db.all('docs')).filter(isDeleted).sort((a, b) => b.deletedAt - a.deletedAt);
 }
@@ -69,6 +71,7 @@ export function trashSheet(onChange) {
         list.querySelectorAll('[data-x]').forEach(b => b.onclick = async () => {
           const d = docs.find(x => x.id === b.dataset.x);
           if (!(await confirmDlg('Endgültig löschen?', `„${d.name}“ wird sofort und unwiderruflich gelöscht.`, 'Endgültig löschen'))) return;
+          await shredFx({ thumb: d.thumb, name: d.name });
           await purge(d.id); toast('Endgültig gelöscht'); await render(); onChange && onChange();
         });
       };
@@ -79,6 +82,7 @@ export function trashSheet(onChange) {
       el.querySelector('[data-empty]').onclick = async () => {
         const docs = await trashDocs(); if (!docs.length) return;
         if (!(await confirmDlg('Papierkorb leeren?', `${docs.length} PDF(s) werden sofort und unwiderruflich gelöscht.`, 'Leeren'))) return;
+        await shredFx({ thumb: docs[0].thumb, name: docs[0].name, count: docs.length });
         await purge(docs.map(d => d.id)); toast('Papierkorb geleert'); await render(); onChange && onChange();
       };
       render();
