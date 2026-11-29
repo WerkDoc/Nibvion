@@ -1,0 +1,16 @@
+node_modules/
+dist/
+build/
+.next/
+.nuxt/
+out/
+coverage/
+.git/
+*.lock
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+*.log
+*.min.js
+*.min.css
+*.map
