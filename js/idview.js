@@ -16,6 +16,7 @@ import { shareBytes } from './editor.js';
 import { moveToTrash } from './trash.js';
 import { liveScanner, cameraSupported, cardCorners } from './camera.js';
 import { onlineReady, onlineOcr } from './online.js';
+import { idCard3D } from './idcard3d.js';
 import { reorderPages, titlesSheet, collage, renderLayout, adjOf, defaultTpl, PAGE_SIZES } from './idpages.js';
 
 let ctx = {};
@@ -198,6 +199,7 @@ export async function openIdView(id) {
 
 function closeView() {
   if (!view) return;
+  view.c3?.destroy();
   const el = view.el; view = null;
   el.classList.add('out'); setTimeout(() => el.remove(), 260);
   document.body.classList.remove('idv-open');
@@ -210,8 +212,16 @@ function infoRows(d) {
     `<button class="idv-row" data-copy="${esc(k)}"><span>${l}</span><b class="idv-val">${esc(hidden() ? '•'.repeat(Math.min(12, info[k].length)) : info[k])}</b>${icon('copy')}</button>`).join('');
 }
 
+// 3D-Karte für Karten-Ausweise (ID-Karte, Führerschein, Bankkarte, Reisepass, Andere): Seite 1 vorn, Seite 2 hinten
+const cardLike = (d, states) => idCat(d.idCat).sides > 0 && states.length > 0;
+let objN = 0; const objKeys = new WeakMap();
+const objKey = o => { if (!o || typeof o !== 'object') return '-'; if (!objKeys.has(o)) objKeys.set(o, ++objN); return objKeys.get(o); };
+const sideUrl = st => withOverlay(baseCanvas(st.img, st.side, 1400), st.ov).toDataURL('image/jpeg', 0.88);
+
 function paintView() {
   const { el, d, states } = view, cat = idCat(d.idCat), filled = !!infoRows(d);
+  const card = cardLike(d, states), rest = card ? states.slice(2) : states, off = card ? 2 : 0;
+  if (view.c3) view.c3.el.remove();                          // Karte bleibt erhalten (sanftes Ein-/Ausblenden)
   el.classList.toggle('hide', hidden());
   el.innerHTML = `
     <div class="idv-head">
@@ -220,12 +230,13 @@ function paintView() {
       <button class="icon-btn" data-more aria-label="Mehr">${icon('more')}</button>
     </div>
     <div class="idv-scroll">
+      ${card ? '<div class="idv-c3"></div>' : ''}
       <div class="idv-info">
         <div class="idv-info-head"><b>${esc(cat.label)}</b><button class="icon-btn sm" data-eye aria-label="${hidden() ? 'Anzeigen' : 'Verbergen'}">${icon(hidden() ? 'eyeOff' : 'eye')}</button></div>
         ${filled ? `<div class="idv-rows">${infoRows(d)}</div><button class="link-btn" data-fill>Bearbeiten</button>`
           : `<button class="btn primary idv-fill" data-fill>Ausfüllen</button><div class="idv-sub">ID-Angaben eingeben</div>`}
       </div>
-      ${states.map((st, k) => `<button class="idv-side" data-side="${k}"><img alt="${esc(stName(states, k))}">${st.side.title ? `<span class="idv-side-ttl">${esc(st.side.title)}</span>` : ''}</button>`).join('')}
+      ${rest.map((st, i) => { const k = i + off; return `<button class="idv-side" data-side="${k}"><img alt="${esc(stName(states, k))}">${st.side.title ? `<span class="idv-side-ttl">${esc(st.side.title)}</span>` : ''}</button>`; }).join('')}
       <div class="idv-space"></div>
     </div>
     <div class="idv-bar">
@@ -233,13 +244,32 @@ function paintView() {
       <button class="idv-tb" data-pdf>${icon('file')}<span>PDF öffnen</span></button>
       <button class="btn primary idv-share" data-share>${icon('share')} Teilen</button>
     </div>`;
-  states.forEach((st, k) => { el.querySelector(`[data-side="${k}"] img`).src = withOverlay(baseCanvas(st.img, st.side, 1200), st.ov).toDataURL('image/jpeg', 0.86); });
+  rest.forEach((st, i) => { el.querySelector(`[data-side="${i + off}"] img`).src = withOverlay(baseCanvas(st.img, st.side, 1200), st.ov).toDataURL('image/jpeg', 0.86); });
+  if (card) {
+    const host = el.querySelector('.idv-c3');
+    // Bilder nur neu rechnen, wenn sich die Seiten geändert haben (Zuschnitt, Bearbeiten)
+    const sig = states.slice(0, 2).map(st => `${objKey(st.img)}:${objKey(st.ov)}:${JSON.stringify(st.side)}`).join('|');
+    if (view.c3 && view.c3sig === sig) { host.appendChild(view.c3.el); view.c3.setHidden(hidden()); }
+    else {
+      view.c3?.destroy();
+      view.c3 = idCard3D(host, { front: sideUrl(states[0]), back: states[1] ? sideUrl(states[1]) : '', ratio: d.idCat === 'passport' ? 1.42 : 1.585, hidden: hidden(), onZoom: k => sideViewer(Math.min(k, states.length - 1)) });
+      view.c3sig = sig;
+    }
+  }
   el.querySelector('[data-back]').onclick = () => { haptic(); closeView(); };
-  el.querySelector('[data-eye]').onclick = () => { settings.set('idHide', !hidden()); haptic(); paintView(); };
-  el.querySelector('[data-fill]').onclick = () => infoForm(!filled);
-  el.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
+  // Auge: nur Werte, Symbol und Milchglas umschalten – die Karte bleibt stehen und blendet weich
+  el.querySelector('[data-eye]').onclick = () => {
+    settings.set('idHide', !hidden()); haptic();
+    const h = hidden(), eb = el.querySelector('[data-eye]');
+    el.classList.toggle('hide', h); view.c3?.setHidden(h);
+    eb.innerHTML = icon(h ? 'eyeOff' : 'eye'); eb.setAttribute('aria-label', h ? 'Anzeigen' : 'Verbergen');
+    const rows = el.querySelector('.idv-rows'); if (rows) { rows.innerHTML = infoRows(d); bindCopy(); }
+  };
+  const bindCopy = () => el.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
     try { await navigator.clipboard.writeText(d.idInfo[b.dataset.copy]); haptic(); toast('Kopiert'); } catch { toast('Kopieren nicht möglich', true); }
   });
+  el.querySelector('[data-fill]').onclick = () => infoForm(!filled);
+  bindCopy();
   el.querySelectorAll('[data-side]').forEach(b => b.onclick = () => sideViewer(+b.dataset.side));
   el.querySelector('[data-edit]').onclick = () => imageEditor(0);
   el.querySelector('[data-pdf]').onclick = () => { const id = d.id; closeView(); ctx.openPdf(id); };

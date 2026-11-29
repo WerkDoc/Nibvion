@@ -2374,3 +2374,45 @@ svg.layer [data-mlabel] { cursor: pointer; }
 .sh-btns { display: flex; gap: 8px; }
 .sh-btns .btn { flex: 1; justify-content: center; }
 @media (prefers-reduced-motion: reduce) { .sh-row { animation: none; } .sh-book, .sh-ov, .sh-card { transition: none; } }
+
+/* ---------- 3D-Plastikkarte (js/idcard3d.js) ---------- */
+.idv-c3 { margin: 4px 0 16px; }
+.c3 { -webkit-user-select: none; user-select: none; }
+.c3-stage { position: relative; width: min(100%, 420px); margin: 0 auto; aspect-ratio: var(--ar); perspective: 1000px; touch-action: pan-y; cursor: pointer; }
+.c3-shadow { position: absolute; left: 8%; right: 8%; top: 18%; bottom: -6%; border-radius: 22px; background: rgba(0,0,0,.6); filter: blur(22px); opacity: .55; will-change: transform; pointer-events: none; }
+.c3-tilt, .c3-flip { position: absolute; inset: 0; transform-style: preserve-3d; will-change: transform; }
+.c3-face { position: absolute; inset: 0; border-radius: 3.7% / 5.9%; overflow: hidden; backface-visibility: hidden; -webkit-backface-visibility: hidden; background: linear-gradient(135deg, #e9edf3, #c9d0da); transform: translateZ(.5px); box-shadow: 0 1px 2px rgba(0,0,0,.35); }
+.c3-face.back { transform: rotateY(180deg) translateZ(.5px); background: linear-gradient(135deg, #3b4150, #252933); }
+.c3-img, .c3-blur { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.c3-img { opacity: 0; transition: opacity .35s; }
+.c3-face.ready .c3-img { opacity: 1; }
+.c3-blur { opacity: 0; transform: scale(1.06); transition: opacity .45s var(--ease); }
+.c3-noback { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: rgba(255,255,255,.55); font-size: 13px; font-weight: 600; background: repeating-linear-gradient(135deg, rgba(255,255,255,.035) 0 6px, transparent 6px 14px); }
+.c3-noback .ico { width: 34px; height: 34px; opacity: .6; }
+.c3-face.back.empty .c3-noback { display: flex; }
+.c3-face.back.empty .c3-img, .c3-face.back.empty .c3-blur { display: none; }
+/* Hologramm: irisierender Regenbogen + Sicherheits-Emblem */
+.c3-holo { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: inherit; mix-blend-mode: color-dodge; }
+.c3-rain { position: absolute; inset: -50%; opacity: .3; will-change: transform, opacity;
+  background: repeating-linear-gradient(115deg, rgba(255,80,160,.0) 0%, rgba(255,80,160,.55) 4%, rgba(255,220,90,.55) 8%, rgba(90,255,170,.55) 12%, rgba(80,200,255,.55) 16%, rgba(170,110,255,.55) 20%, rgba(255,80,160,.0) 26%),
+    radial-gradient(60% 50% at 50% 50%, rgba(255,255,255,.35), transparent 70%);
+  -webkit-mask-image: radial-gradient(70% 60% at 50% 50%, #000 30%, transparent 75%); mask-image: radial-gradient(70% 60% at 50% 50%, #000 30%, transparent 75%); }
+.c3-emb { position: absolute; right: 6%; bottom: 9%; width: 24%; aspect-ratio: 1; opacity: .2; will-change: transform, opacity; }
+.c3-glare { position: absolute; inset: -40%; pointer-events: none; background: radial-gradient(40% 35% at 35% 30%, rgba(255,255,255,.55), rgba(255,255,255,0) 70%); opacity: .2; will-change: transform, opacity; }
+.c3-edge { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 1px rgba(255,255,255,.35), inset 0 1px 0 rgba(255,255,255,.55), inset 0 -1px 0 rgba(0,0,0,.25); }
+/* Privatsphäre: Milchglas */
+.c3-frost { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: rgba(255,255,255,.9); font-size: 13px; font-weight: 700; text-shadow: 0 1px 3px rgba(0,0,0,.4);
+  background: linear-gradient(135deg, rgba(255,255,255,.28), rgba(255,255,255,.1)); opacity: 0; transition: opacity .45s var(--ease); pointer-events: none; }
+.c3-frost .ico { width: 26px; height: 26px; }
+.c3.priv .c3-blur, .c3.priv .c3-frost { opacity: 1; }
+.c3.priv .c3-emb { visibility: hidden; }
+/* Anzeige unter der Karte */
+.c3-ind { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 14px; font-size: 13px; color: var(--text2); }
+.c3-ind b { font-weight: 600; min-width: 84px; }
+.c3-dots { display: flex; gap: 5px; }
+.c3-dots i { width: 6px; height: 6px; border-radius: 3px; background: var(--line2); transition: width .3s var(--spring), background .2s; }
+.c3-dots i.on { width: 16px; background: var(--accent); }
+.c3-btn { display: flex; align-items: center; gap: 5px; height: 32px; padding: 0 12px; border-radius: 16px; background: var(--card2); color: var(--text); font-size: 13px; font-weight: 600; transition: transform .18s var(--spring); }
+.c3-btn .ico { width: 16px; height: 16px; }
+.c3-btn:active { transform: scale(.93); }
+@media (prefers-reduced-motion: reduce) { .c3-img, .c3-blur, .c3-frost, .c3-dots i { transition: none; } }
