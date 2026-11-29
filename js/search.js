@@ -21,7 +21,7 @@ export async function extractText(pdf) {
   return pages;
 }
 
-async function ensureIndex(d) {
+export async function ensureIndex(d) {
   if (d.textIdx && d.textIdx.size === d.size) return;
   let pages = [];
   try {
