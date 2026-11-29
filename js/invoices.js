@@ -107,7 +107,12 @@ const iso = dt => `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDat
 const fromIso = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
 const fmtD = dt => dt ? `${pad(dt.getDate())}.${pad(dt.getMonth() + 1)}.${dt.getFullYear()}` : '';
 const eur = v => v.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+// Alte Form (bis v1.69): ein Ordner je Monat auf oberster Ebene – wird beim nächsten Ablegen umgezogen
 export const monthFolderName = (prefix, dt) => `${prefix ? prefix.trim() + ' ' : ''}${dt.getFullYear()} · ${pad(dt.getMonth() + 1)} ${MONTHS[dt.getMonth()]}`;
+// Neu: Jahresordner „Ersatzteile 2026“ mit Monatsordnern „01 Januar“ … darin
+export const yearFolderName = (prefix, dt) => `${prefix ? prefix.trim() + ' ' : ''}${dt.getFullYear()}`;
+export const monthName = dt => `${pad(dt.getMonth() + 1)} ${MONTHS[dt.getMonth()]}`;
+const pathName = (prefix, dt) => `${yearFolderName(prefix, dt)} › ${monthName(dt)}`;
 const textOf = d => (d.textIdx?.pages || []).slice(0, 3).join('\n');
 
 // ---------------------------------------------------------------------------------
@@ -171,7 +176,7 @@ function review(rows, ctx) {
             const g = groups.get(k).sort((a, b) => (a.date || 0) - (b.date || 0));
             const sum = g.reduce((s, r) => s + (r.amount || 0), 0), nAm = g.filter(r => r.amount).length;
             return `<div class="inv-grp${k ? '' : ' none'}">
-              <div class="inv-gh">${k ? `${icon('folder')}<b data-k="${k}">${esc(monthFolderName(st.prefix, g[0].date))}</b>` : `${icon('info')}<b>Ohne Datum – bitte eintragen</b>`}<span>${g.length}${nAm ? ` · ${eur(sum)}` : ''}</span></div>
+              <div class="inv-gh">${k ? `${icon('folder')}<b data-k="${k}">${esc(pathName(st.prefix, g[0].date))}</b>` : `${icon('info')}<b>Ohne Datum – bitte eintragen</b>`}<span>${g.length}${nAm ? ` · ${eur(sum)}` : ''}</span></div>
               ${g.map(r => `<div class="inv-row" data-i="${rows.indexOf(r)}">
                 <div class="inv-th" style="background-image:url('${r.d.thumb || ''}')"></div>
                 <div class="inv-main"><div class="inv-nm">${esc(r.d.name.replace(/\.pdf$/i, ''))}</div>
@@ -182,7 +187,7 @@ function review(rows, ctx) {
           }).join('')}
           <div class="inv-opts">
             <label class="inv-field"><span>Ordnername</span><input class="field" data-prefix value="${esc(st.prefix)}" placeholder="z. B. Ersatzteile" maxlength="40"></label>
-            <div class="inv-ex" data-ex>${rows.find(r => r.date) ? `z. B. „${esc(monthFolderName(st.prefix, rows.find(r => r.date).date))}“` : ''}</div>
+            <div class="inv-ex" data-ex>${rows.find(r => r.date) ? `z. B. „${esc(pathName(st.prefix, rows.find(r => r.date).date))}“` : ''}</div>
             <div class="row inv-tg"><span class="row-main"><span class="row-title">Dateiname mit Datum beginnen</span><span class="row-sub">„2026-01-06 Rechnung eBay.pdf“ – sortiert sich von selbst</span></span>
               <div class="seg" data-ren><button data-v="1" class="${st.rename ? 'on' : ''}">An</button><button data-v="0" class="${st.rename ? '' : 'on'}">Aus</button></div></div>
           </div>
@@ -194,8 +199,8 @@ function review(rows, ctx) {
         const pf = host.querySelector('[data-prefix]');
         pf.oninput = () => {
           st.prefix = pf.value; const r0 = rows.find(r => r.date);
-          host.querySelector('[data-ex]').textContent = r0 ? `z. B. „${monthFolderName(st.prefix, r0.date)}“` : '';
-          host.querySelectorAll('.inv-gh b[data-k]').forEach(b => { b.textContent = monthFolderName(st.prefix, fromIso(b.dataset.k + '-01')); });
+          host.querySelector('[data-ex]').textContent = r0 ? `z. B. „${pathName(st.prefix, r0.date)}“` : '';
+          host.querySelectorAll('.inv-gh b[data-k]').forEach(b => { b.textContent = pathName(st.prefix, fromIso(b.dataset.k + '-01')); });
         };
         host.querySelectorAll('[data-ren] button').forEach(b => b.onclick = () => {
           st.rename = b.dataset.v === '1'; haptic();
@@ -228,14 +233,49 @@ function review(rows, ctx) {
   });
 }
 
+// Monatsordner der alten Form („Ersatzteile 2026 · 01 Januar“) auf oberster Ebene erkennen
+const OLD_RE = new RegExp(`^(.*?)\\s*(20\\d{2}) · (\\d{2}) (${MONTHS.join('|')})$`);
+export const oldMonthFolders = fs => fs.filter(f => f.type !== 'id' && (!f.parent || !fs.some(x => x.id === f.parent)) && OLD_RE.test(f.name));
+/** Alte Monatsordner in Jahresordner verschieben: „Ersatzteile 2026“ › „01 Januar“ */
+export async function groupOldMonthFolders() {
+  const all = (await db.all('assets')).filter(a => a.kind === 'folder');
+  const top = x => !x.parent || !all.some(y => y.id === x.parent);
+  let n = 0;
+  for (const f of oldMonthFolders(all)) {
+    const [, pre, yy, mm, mon] = f.name.match(OLD_RE);
+    const yName = `${pre.trim() ? pre.trim() + ' ' : ''}${yy}`;
+    let y = all.find(x => x.type !== 'id' && x.name === yName && top(x) && x.id !== f.id);
+    if (!y) { y = { id: uid(), kind: 'folder', type: 'normal', name: yName, created: Date.now() }; await db.put('assets', y); all.push(y); }
+    // gibt es den Monat dort schon → Dokumente zusammenlegen, sonst Ordner umziehen
+    const twin = all.find(x => x.parent === y.id && x.name === `${mm} ${mon}`);
+    if (twin) {
+      for (const d of await db.all('docs')) if (d.folder === f.id) { d.folder = twin.id; await db.put('docs', d); }
+      await db.del('assets', f.id);
+    } else { f.parent = y.id; f.name = `${mm} ${mon}`; await db.put('assets', f); }
+    n++;
+  }
+  return n;
+}
+
 /** Ordner anlegen/finden und Dokumente verschieben */
 async function file(rows, st) {
   const all = (await db.all('assets')).filter(a => a.kind === 'folder');
   const used = new Set();
+  const live = id => all.some(x => x.id === id);
+  const top = x => !x.parent || !live(x.parent);
   for (const r of rows) {
-    const name = monthFolderName(st.prefix, r.date);
-    let f = all.find(x => x.type !== 'id' && x.name === name);
-    if (!f) { f = { id: uid(), kind: 'folder', type: 'normal', name, created: Date.now() }; await db.put('assets', f); all.push(f); }
+    // Jahresordner (oberste Ebene) …
+    const yName = yearFolderName(st.prefix, r.date);
+    let y = all.find(x => x.type !== 'id' && x.name === yName && top(x));
+    if (!y) { y = { id: uid(), kind: 'folder', type: 'normal', name: yName, created: Date.now() }; await db.put('assets', y); all.push(y); }
+    // … darin der Monat. Monatsordner aus der alten Form („Ersatzteile 2026 · 01 Januar“) ziehen um.
+    const mName = monthName(r.date);
+    let f = all.find(x => x.type !== 'id' && x.parent === y.id && x.name === mName);
+    if (!f) {
+      const old = all.find(x => x.type !== 'id' && x.name === monthFolderName(st.prefix, r.date) && top(x));
+      if (old) { old.parent = y.id; old.name = mName; await db.put('assets', old); f = old; }
+    }
+    if (!f) { f = { id: uid(), kind: 'folder', type: 'normal', name: mName, parent: y.id, created: Date.now() }; await db.put('assets', f); all.push(f); }
     used.add(f.id);
     const d = await db.get('docs', r.d.id) || r.d;
     d.folder = f.id; delete d.idCat;

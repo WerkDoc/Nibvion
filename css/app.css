@@ -2566,3 +2566,5 @@ body.fk-open .backdrop { z-index: 150; } body.fk-open .sheet { z-index: 151; } b
 .inv-ex { font-size: 12px; color: var(--text3); margin: 6px 2px 10px; min-height: 15px; }
 .inv-tg { border-radius: 16px; background: var(--card); border: 1px solid var(--line); gap: 10px; }
 @media (prefers-reduced-motion: reduce) { .inv-grp { animation: none; } }
+.fl-crumb { display: block; font-size: 12.5px; font-weight: 600; color: var(--text3); letter-spacing: 0; line-height: 1.2; margin-bottom: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fl-group { border-color: rgba(255,140,66,.35); }
