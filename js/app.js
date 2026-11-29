@@ -12,7 +12,7 @@ import { scanReview } from './scanreview.js';
 import { initDesk } from './desk.js';
 import { keepScan, loadScan, hasScan, keepScansOn, scanUsage, clearScans, pruneScans } from './scanstore.js';
 import { moveToTrash, purgeExpired, trashSheet, isDeleted, TRASH_DAYS } from './trash.js';
-import { searchSheet, extractText } from './search.js';
+import { searchSheet, extractText, ensureIndex } from './search.js';
 import { createBackup, shareBackup, readBackup, restoreBackup } from './backup.js';
 import { initEditor, openEditor, shareBytes, downloadBytes, closeEditorIfOpen, setDocPicker, setToolCtx, hideDocs } from './editor.js';
 import { signatureSheet, stampSheet } from './assets.js';
@@ -29,7 +29,7 @@ import { initLinks, linksSheet } from './links.js';
 import { renameSheet } from './titles.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.68.0';
+export const VERSION = '1.69.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -302,6 +302,7 @@ async function chooseDoc(mode, title = 'Datei wählen') {
 const TOOL_GROUPS = [
   { title: 'Automatisieren', items: [
     { id: 'workflows', label: '1-Tap-Workflows', sub: 'Eigene Abläufe: z. B. Leere Seiten weg → A4 → Seitenzahlen → Komprimieren', icon: 'flash', c: 'c-orange' },
+    { id: 'invoices', label: 'Rechnungen nach Monat', sub: 'Händler-Rechnungen importieren – landen automatisch im richtigen Monatsordner', icon: 'calendar', c: 'c-green' },
   ] },
   { title: 'Bearbeiten', items: [
     { id: 'edit', label: 'PDF bearbeiten', sub: 'Text ändern, hinzufügen, abdecken', icon: 'textEdit', c: 'c-red' },
@@ -372,7 +373,7 @@ const toolFavs = () => { const f = settings.get('toolFavs'); return Array.isArra
 // ----- Suche & Kategorien (wie Acrobat) -----
 // Zusätzliche Suchwörter je Werkzeug (Umgangssprache, englische Begriffe, Dateiendungen)
 const TOOL_KEYS = {
-  workflows: 'automatisch ablauf schnell 1-tap aktion', edit: 'ändern korrigieren text tippen schreiben abdecken',
+  workflows: 'automatisch ablauf schnell 1-tap aktion', invoices: 'rechnung rechnungen monat monate sortieren ablegen ordner ebay amazon händler ersatzteile beleg belege buchhaltung finanzamt steuer datum', edit: 'ändern korrigieren text tippen schreiben abdecken',
   comment: 'markieren textmarker notiz anmerkung kommentar highlight', draw: 'stift malen skizze freihand',
   sign: 'unterschrift signatur unterzeichnen stempel datum haken ausfüllen', form: 'formular felder ausfüllen antrag',
   pages: 'seiten drehen sortieren löschen reihenfolge verschieben', lightbox: 'leuchttisch lightbox auslegen tisch vergleichen sortieren sammeln mehrere pdfs fotograf', measure: 'messen maßstab plan fläche länge umfang meter',
@@ -523,6 +524,7 @@ function runTool(id) {
   haptic();
   if (id.startsWith('wf:')) return import('./workflows.js').then(m => { const w = m.listWorkflows().find(x => x.id === id.slice(3)); w ? m.runWorkflow(w) : (toast('Workflow nicht gefunden'), renderQuick()); });
   switch (id) {
+    case 'invoices': return invoicesTool();
     case 'workflows': return import('./workflows.js').then(m => m.workflowsSheet()).catch(e => { console.error(e); toast('Funktion konnte nicht geladen werden', true); });
     case 'edit': case 'comment': case 'draw': case 'sign': return chooseDoc(id);
     case 'pages': return chooseDoc('pages', 'Seiten verwalten');
@@ -1106,6 +1108,17 @@ async function ocrDoc(d, { quiet = false } = {}) {
   }
 }
 
+// ----- Rechnungen nach Monat: importieren (files) oder vorhandene PDFs einsortieren (docs) -----
+async function invoicesTool(opts = {}) {
+  try {
+    let files = opts.files;
+    if (!files && !opts.docs) { files = await pickFiles('file-pdf'); if (!files.length) return; }
+    const { monthSort } = await import('./invoices.js');
+    const { renderFiles } = await import('./files.js');
+    await monthSort({ files: files || [], docs: opts.docs || [], ctx: { saveNewDoc, ocrDoc, ensureIndex, renderFiles, renderRecents } });
+  } catch (e) { console.error(e); busy(false); toast('Das hat nicht geklappt', true); }
+}
+
 // ----- 3D-Flipbook / Animiertes GIF (werden erst bei Bedarf geladen) -----
 async function flipbookDoc(d) {
   try { (await import('./flipbook.js')).flipbookSheet(d); } catch (e) { console.error(e); toast('Funktion konnte nicht geladen werden', true); }
@@ -1603,7 +1616,7 @@ async function init() {
       busy(false); renderRecents(); return ids;
     },
   });
-  initFiles({ openDoc, docMenu, docBytes, storeResult, onLock: () => hideDocs(isHidden), renderRecents, merge: ids => mergeFlow(ids, { onDone: () => { endSel(); renderRecents(); } }), importDocs: () => importPdfs(), importImages: () => runTool('imgscan'), scan: () => runTool('scan'), captureId: (f, c) => idCapture(f, c) });
+  initFiles({ openDoc, docMenu, docBytes, storeResult, onLock: () => hideDocs(isHidden), renderRecents, merge: ids => mergeFlow(ids, { onDone: () => { endSel(); renderRecents(); } }), importDocs: () => importPdfs(), importImages: () => runTool('imgscan'), scan: () => runTool('scan'), captureId: (f, c) => idCapture(f, c), invoices: invoicesTool });
   document.querySelectorAll('.tab').forEach(t => t.onclick = () => switchTab(t.dataset.tab));
   document.addEventListener('click', e => {
     const a = e.target.closest('[data-action]')?.dataset.action;

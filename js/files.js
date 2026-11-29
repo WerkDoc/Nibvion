@@ -107,6 +107,7 @@ export async function renderFiles() {
         <button class="fl-card" data-c="imgs"><span class="qt-ic c-teal">${icon('images')}</span><span>Bilder importieren</span></button>
         <button class="fl-card" data-c="new"><span class="qt-ic c-green">${icon('folderPlus')}</span><span>Ordner erstellen</span></button>
       </div>
+      <button class="fl-wide" data-c="inv"><span class="qt-ic c-green">${icon('calendar')}</span><span class="fl-wide-t"><b>Rechnungen nach Monat</b><small>Händler-Rechnungen importieren – automatisch in Monatsordner</small></span>${icon('chevronRight')}</button>
       <div class="section-row"><h2 class="section-title">Alle <span class="fl-count">(${docs.length})</span></h2></div>
       <div class="recent-list">
         ${fs.map((f, i) => folderRow(f, count(f.id), i)).join('')}
@@ -117,6 +118,7 @@ export async function renderFiles() {
     list.querySelector('[data-c="docs"]').onclick = () => ctx.importDocs();
     list.querySelector('[data-c="imgs"]').onclick = () => ctx.importImages();
     list.querySelector('[data-c="new"]').onclick = () => newFolderSheet();
+    list.querySelector('[data-c="inv"]').onclick = () => { haptic(); ctx.invoices?.(); };
     bindFolderRows(list, fs); bindFilter(list);
     shown = loose; bindDocRows(list, loose); bindHead(head);
     return;
@@ -374,9 +376,11 @@ async function selAction(a) {
     sheet({
       title: `${docs.length} ausgewählt`,
       html: `<div class="menu"><button class="row" data-m="share"><span class="row-ic c-blue">${icon('share')}</span><span class="row-main"><span class="row-title">Als einzelne PDFs teilen</span></span></button>
+        <button class="row" data-m="inv"><span class="row-ic c-green">${icon('calendar')}</span><span class="row-main"><span class="row-title">Rechnungen nach Monat ablegen</span><span class="row-sub">Datum aus jeder PDF lesen · Monatsordner</span></span></button>
         <button class="row" data-m="fav"><span class="row-ic c-red">${icon(allFav ? 'heartFill' : 'heart')}</span><span class="row-main"><span class="row-title">${allFav ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'}</span></span></button></div>`,
       onMount(el, api) {
         el.querySelector('[data-m="share"]').onclick = () => { api.close(); shareMany(docs); };
+        el.querySelector('[data-m="inv"]').onclick = () => { api.close(); endSel(); ctx.invoices?.({ docs }); };
         el.querySelector('[data-m="fav"]').onclick = async () => {
           api.close();
           for (const d of docs) { d.fav = !allFav; await db.put('docs', d); }
