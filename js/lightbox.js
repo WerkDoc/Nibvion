@@ -57,6 +57,7 @@ export async function lightbox({ sources: src0 = [], ctx = {} }) {
       </div>
     </div>`;
   document.body.appendChild(el);
+  document.body.classList.add('lt-open');      // Auswahlfenster (+ PDF) über dem Leuchttisch
   const view = el.querySelector('.lt-view'), world = el.querySelector('.lt-world'), grid = el.querySelector('.lt-grid');
   const zIn = el.querySelector('[data-z]'), zLbl = el.querySelector('[data-zp]'), hint = el.querySelector('[data-hint]'), subEl = el.querySelector('[data-sub]');
   requestAnimationFrame(() => el.classList.add('show'));
@@ -250,7 +251,7 @@ export async function lightbox({ sources: src0 = [], ctx = {} }) {
     dead = true; removeEventListener('keydown', onKey); ro.disconnect(); clearTimeout(commitT);
     el.classList.remove('show');
     await new Promise(r => setTimeout(r, reduced ? 0 : 260));
-    el.remove();
+    el.remove(); document.body.classList.remove('lt-open');
     cards.forEach(c => c.url && URL.revokeObjectURL(c.url));
     sources.forEach(S => S.own && closePdf(S.pdf));
     resolve();
