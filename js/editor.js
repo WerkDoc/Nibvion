@@ -94,6 +94,8 @@ const crumb = step => {
 const safeDoc = () => !!E.doc && (settings.get('safeDocs') || []).includes(E.doc.id);
 
 export async function openEditor(docId, mode = 'view', onClose, page = 0) {
+  // 'flip': direkt im 3D-Buch-Umblättern öffnen (z. B. aus dem Bücherregal), ohne die Einstellung zu ändern
+  const force = mode === 'flip' ? 'flip' : null; if (force) mode = 'view';
   // Editor schon offen (z. B. „+“ in der Tab-Leiste) → als weiteren Tab öffnen
   if (E.open) return switchDoc(docId, { mode, page });
   guardSet(docId, 'open');
@@ -110,8 +112,8 @@ export async function openEditor(docId, mode = 'view', onClose, page = 0) {
     if (page > 0 && E.pages[page]) requestAnimationFrame(() => { const sc = $('ed-scroll'); sc.scrollTop = E.pages[page].el.offsetTop - 12; updPageChip(); });
     tabAdd(E.doc);
     afterOpen(mode, page);
-    const vm = settings.get('viewMode');
-    if (mode === 'view' && (vm === 'single' || vm === 'flip')) setTimeout(() => { if (E.open && E.doc?.id === docId) pageView(vm, true); }, 380);
+    const vm = force || settings.get('viewMode');
+    if (mode === 'view' && (vm === 'single' || vm === 'flip')) setTimeout(() => { if (E.open && E.doc?.id === docId) pageView(vm, true, !!force); }, 380);
     else setTimeout(() => { if (E.doc?.id === docId) { guardClear(); crumb('ok'); } }, 5000);
   } catch (err) {
     console.error(err); guardClear(); toast('PDF konnte nicht geöffnet werden', true);
@@ -2125,7 +2127,7 @@ function viewSheet() {
     },
   });
 }
-async function pageView(mode, auto = false) {
+async function pageView(mode, auto = false, keep = false) {
   let pdf = E.pdf, temp = null;
   try {
     if (E.objects.length) { busy(true, 'Ansicht wird vorbereitet …'); temp = pdf = await loadPdf(await exportBytes()); busy(false); }
@@ -2134,7 +2136,7 @@ async function pageView(mode, auto = false) {
     E.hidden = true;
     const r = await flipView({ pdf, start: currentPage(), title: E.doc.name.replace(/\.pdf$/i, ''), mode, lowMem: lowMem(), onReady: () => setTimeout(guardClear, 4000) });
     E.hidden = false; guardClear();
-    settings.set('viewMode', r.mode);
+    if (!keep) settings.set('viewMode', r.mode);
     if (!E.open) return;
     if (auto && r.mode !== 'scroll') return closeEditor();
     rerenderVisible();          // „Zurück“ aus der Ansicht → zur Dateiliste

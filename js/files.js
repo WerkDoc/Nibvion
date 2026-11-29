@@ -8,6 +8,7 @@ import { isDeleted, moveToTrash, TRASH_DAYS } from './trash.js';
 import { shareBytes, downloadBytes } from './editor.js';
 import { visibleDocs, isLockedFolder, isOpenFolder, unlockFolder, leftFolder, lockSheet, onLockChange, refreshLocks } from './lock.js';
 import { springFrames, reducedMotion } from './fx.js';
+import { settings } from './settings.js';
 
 export const ID_CATS = [
   { id: 'idcard', label: 'ID-Karte', sub: 'Personalausweis', icon: 'user', c: 'c-blue', sides: 2 },
@@ -80,7 +81,7 @@ export async function renderFiles() {
   const sortDocs = a => a.sort((x, y) => (y.updated || 0) - (x.updated || 0));
 
   if (!folder) {
-    head.innerHTML = sel ? selHead() : `<h1 class="page-title">Dateien</h1><div class="fl-hbtns"><button class="icon-btn" data-sel aria-label="Auswählen">${icon('checkSquare')}</button><button class="icon-btn" data-action="search" aria-label="Suchen">${icon('search')}</button></div>`;
+    head.innerHTML = sel ? selHead() : `<h1 class="page-title">Dateien</h1><div class="fl-hbtns">${viewBtn()}<button class="icon-btn" data-sel aria-label="Auswählen">${icon('checkSquare')}</button><button class="icon-btn" data-action="search" aria-label="Suchen">${icon('search')}</button></div>`;
     const ids = new Set(fs.map(f => f.id));
     const count = id => docs.filter(d => d.folder === id).length;
     if (filt) {
@@ -92,12 +93,12 @@ export async function renderFiles() {
         <div class="section-row"><h2 class="section-title">${t ? `<i class="ff-dot" style="background:${t.c}"></i>${t.label}` : 'Favoriten'} <span class="fl-count">(${hit.length})</span></h2></div>
         <div class="recent-list">
           ${hitF.map(f => folderRow(f, count(f.id), 0)).join('')}
-          ${docRows(hit, hitF.length)}
+          ${docsBlock(hit, hitF.length)}
         </div>
         ${!hit.length && !hitF.length ? `<div class="empty">${icon('tag')}<b>Nichts markiert</b>Tippe bei einer Datei auf ⋯ → „Farb-Tags“.</div>` : ''}
         <div class="bottom-space"></div>`;
       bindFolderRows(list, fs); bindFilter(list);
-      shown = hit; bindDocRows(list, hit); bindHead(head);
+      shown = hit; bindDocRows(list, hit); bindHead(head); mountShelf(list, hit);
       return;
     }
     const loose = sortDocs(docs.filter(d => !d.folder || !ids.has(d.folder)));
@@ -110,7 +111,7 @@ export async function renderFiles() {
       <div class="section-row"><h2 class="section-title">Alle <span class="fl-count">(${docs.length})</span></h2></div>
       <div class="recent-list">
         ${fs.map((f, i) => folderRow(f, count(f.id), i)).join('')}
-        ${docRows(loose, fs.length)}
+        ${docsBlock(loose, fs.length)}
       </div>
       ${!fs.length && !loose.length ? `<div class="empty">${icon('folder')}<b>Noch nichts hier</b>Importiere Dokumente oder erstelle einen Ordner.</div>` : ''}
       <div class="bottom-space"></div>`;
@@ -118,7 +119,7 @@ export async function renderFiles() {
     list.querySelector('[data-c="imgs"]').onclick = () => ctx.importImages();
     list.querySelector('[data-c="new"]').onclick = () => newFolderSheet();
     bindFolderRows(list, fs); bindFilter(list);
-    shown = loose; bindDocRows(list, loose); bindHead(head);
+    shown = loose; bindDocRows(list, loose); bindHead(head); mountShelf(list, loose);
     return;
   }
 
@@ -129,6 +130,7 @@ export async function renderFiles() {
   if (!canSel) sel = null;
   head.innerHTML = sel ? selHead() : `<button class="icon-btn" data-back aria-label="Zurück">${icon('chevronLeft')}</button>
     <h1 class="page-title fl-title">${esc(cat ? cat.label : folder.name)}</h1>
+    ${canSel ? viewBtn() : ''}
     ${canSel ? `<button class="icon-btn" data-sel aria-label="Auswählen">${icon('checkSquare')}</button>` : ''}
     <button class="icon-btn" data-fm aria-label="Mehr">${icon('more')}</button>`;
   if (!sel) {
@@ -160,14 +162,14 @@ export async function renderFiles() {
       ${cat ? `<button class="btn primary" data-add>${icon('plus')} ${esc(cat.label)} hinzufügen</button>`
       : `<button class="btn" data-scan>${icon('scan')} Scannen</button><button class="btn" data-imp>${icon('filePlus')} Importieren</button>`}
     </div>
-    <div class="recent-list">${docRows(shown, 0)}</div>
+    <div class="recent-list">${docsBlock(shown, 0)}</div>
     ${!shown.length ? (filt ? `<div class="empty">${icon('tag')}<b>Keine passenden Dateien</b>In diesem Ordner hat keine Datei diesen Filter.</div>` : `<div class="empty">${icon('folder')}<b>Ordner ist leer</b>Scanne oder importiere Dokumente – sie landen direkt hier.</div>`) : ''}
     <div class="bottom-space"></div>`;
   bindFilter(list);
   list.querySelector('[data-scan]')?.addEventListener('click', () => ctx.scan());
   list.querySelector('[data-imp]')?.addEventListener('click', () => ctx.importDocs());
   list.querySelector('[data-add]')?.addEventListener('click', () => ctx.captureId(folder, cat));
-  bindDocRows(list, shown);
+  bindDocRows(list, shown); mountShelf(list, shown);
 }
 
 function folderRow(f, n, i) {
@@ -206,6 +208,20 @@ function bindFilter(list) {
 }
 const matchFilt = d => !filt || (filt === 'fav' ? d.fav : d.tags?.includes(filt));
 
+// ---------- Ansicht: Liste oder 3D-Bücherregal ----------
+const shelfOn = () => settings.get('filesView') === 'shelf' && !sel;
+const viewBtn = () => `<button class="icon-btn${shelfOn() ? ' on' : ''}" data-fv aria-label="${shelfOn() ? 'Als Liste zeigen' : 'Als Bücherregal zeigen'}">${icon(shelfOn() ? 'list' : 'shelf')}</button>`;
+const docsBlock = (docs, offset) => shelfOn() ? '' : docRows(docs, offset);
+let lastShelf = null;
+async function mountShelf(list, docs) {
+  lastShelf?.destroy(); lastShelf = null;
+  if (!shelfOn() || !docs.length) return;
+  const host = document.createElement('div'); host.className = 'fl-shelf';
+  const at = list.querySelector('.recent-list'); at ? at.after(host) : list.prepend(host);
+  const { renderShelf } = await import('./shelf.js');
+  if (host.isConnected) lastShelf = renderShelf(host, docs, { openDoc: (id, mode) => ctx.openDoc(id, mode), docMenu: d => ctx.docMenu(d) });
+}
+
 function docRows(docs, offset) {
   return docs.map((d, i) => `
     <div class="doc-row${sel?.has(d.id) ? ' sel-on' : ''}" data-id="${d.id}" style="animation-delay:${sel ? 0 : Math.min(i + offset, 8) * 40}ms">
@@ -243,6 +259,7 @@ const selHead = () => `<button class="link-btn sel-cancel" data-cancel>Abbrechen
   <button class="link-btn sel-all" data-all>${shown.length && shown.every(d => sel.has(d.id)) ? 'Keine' : 'Alle auswählen'}</button>`;
 function bindHead(head) {
   head.querySelector('[data-sel]')?.addEventListener('click', () => startSel([]));
+  head.querySelector('[data-fv]')?.addEventListener('click', () => { haptic(); settings.set('filesView', shelfOn() ? 'list' : 'shelf'); renderFiles(); });
   head.querySelector('[data-cancel]')?.addEventListener('click', () => { haptic(); endSel(); });
   head.querySelector('[data-all]')?.addEventListener('click', () => {
     const all = shown.length && shown.every(d => sel.has(d.id));
