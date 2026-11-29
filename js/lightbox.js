@@ -68,12 +68,17 @@ export async function lightbox({ sources: src0 = [], ctx = {} }) {
   let pins = [];              // Karten-IDs in Tipp-Reihenfolge
   const cam = { x: 0, y: 0, z: 1 };
   let gc = { x: 0, y: 0, z: 1 };     // Stand, mit dem das Raster zuletzt gezeichnet wurde
+  // Layout-Zoom L: In Ruhe liegen die Karten in echter Bildschirmgröße (Position/Größe × L, Welt
+  // ohne scale) – so zeigt der Browser die Seitenbilder pixelgenau statt eine hochskalierte Ebene.
+  // Nur während einer Geste skaliert die Welt per transform um cam.z / L (flüssig, kurz unscharf).
+  let L = 1;
   let VW = 360, VH = 600, dead = false, zTop = 10, cid = 0;
 
   // ---------- Kamera ----------
   let raf = 0;
   const apply = () => {
-    world.style.transform = `translate3d(${cam.x.toFixed(2)}px,${cam.y.toFixed(2)}px,0) scale(${cam.z.toFixed(4)})`;
+    const kz = cam.z / L;
+    world.style.transform = `translate3d(${cam.x.toFixed(2)}px,${cam.y.toFixed(2)}px,0)${Math.abs(kz - 1) > 1e-4 ? ` scale(${kz.toFixed(4)})` : ''}`;
     const k = cam.z / gc.z;
     grid.style.transform = `translate3d(${(cam.x - gc.x * k).toFixed(2)}px,${(cam.y - gc.y * k).toFixed(2)}px,0) scale(${k.toFixed(4)})`;
     zIn.value = Math.round(Math.log(cam.z / ZMIN) / Math.log(ZMAX / ZMIN) * 1000);
@@ -93,10 +98,12 @@ export async function lightbox({ sources: src0 = [], ctx = {} }) {
       const px = ((gc.x + VW / 2) % big + big) % big, py = ((gc.y + VH / 2) % big + big) % big;
       const sx = ((gc.x + VW / 2) % c + c) % c, sy = ((gc.y + VH / 2) % c + c) % c;
       grid.style.backgroundPosition = `${px}px ${py}px, ${px}px ${py}px, ${sx}px ${sy}px, ${sx}px ${sy}px`;
-      world.style.setProperty('--inv', Math.min(3, Math.max(1, 1 / cam.z)).toFixed(3));
-      // Neu rastern in der aktuellen Zoomstufe (sonst bleibt es nach dem Hineinzoomen unscharf)
-      world.style.willChange = 'auto';
-      requestAnimationFrame(() => { if (!dead) world.style.willChange = 'transform'; });
+      // Karten in der neuen Zoomstufe neu auslegen (nicht während einer Gleit-Animation)
+      if (Math.abs(L - cam.z) > 1e-4) {
+        if (cards.some(c => c.el.classList.contains('glide'))) { commit(); return; }
+        L = cam.z;
+        for (const c of cards) { size(c); place(c); }
+      }
       apply();
       upgradeVisible();
     }, 120);
@@ -135,12 +142,13 @@ export async function lightbox({ sources: src0 = [], ctx = {} }) {
   // ---------- Karten ----------
   const place = (c, anim) => {
     c.el.classList.toggle('glide', !!anim && !reduced);
-    c.el.style.transform = `translate3d(${c.x.toFixed(1)}px,${c.y.toFixed(1)}px,0) rotate(${c.a.toFixed(2)}deg)`;
+    c.el.style.transform = `translate3d(${(c.x * L).toFixed(2)}px,${(c.y * L).toFixed(2)}px,0) rotate(${c.a.toFixed(2)}deg)`;
   };
+  const size = c => { c.el.style.width = (c.w * L).toFixed(2) + 'px'; c.el.style.height = (c.h * L).toFixed(2) + 'px'; };
   const makeCard = (s, i, rot, w, h) => {
     const c = { id: ++cid, s, i, rot, w, h, x: 0, y: 0, a: 0, res: 0, url: '' };
     c.el = document.createElement('div'); c.el.className = 'lt-card';
-    c.el.style.width = w + 'px'; c.el.style.height = h + 'px';
+    size(c);
     c.el.dataset.id = c.id;
     c.el.innerHTML = `<img alt="" draggable="false"><span class="lt-pin"></span><span class="lt-pg">${sources.length > 1 ? (s + 1) + '·' : ''}${i + 1}</span>`;
     c.img = c.el.firstChild; c.badge = c.el.children[1];
@@ -196,28 +204,47 @@ export async function lightbox({ sources: src0 = [], ctx = {} }) {
         const rot = (page.rotate + c.rot) % 360;
         const v1 = page.getViewport({ scale: 1, rotation: rot });
         let sc = width / v1.width;
-        const maxPx = 2.4e6; if (v1.width * v1.height * sc * sc > maxPx) sc = Math.sqrt(maxPx / (v1.width * v1.height));
+        const maxPx = 4.5e6; if (v1.width * v1.height * sc * sc > maxPx) sc = Math.sqrt(maxPx / (v1.width * v1.height));
         const vp = page.getViewport({ scale: sc, rotation: rot });
         const cv = document.createElement('canvas'); cv.width = Math.ceil(vp.width); cv.height = Math.ceil(vp.height);
         const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
         await page.render({ canvasContext: cx, viewport: vp }).promise;
-        const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.86));
+        const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.92));
         cv.width = cv.height = 0;
         if (dead || !blob) break;
         const url = URL.createObjectURL(blob);
         const im = new Image(); im.src = url; try { await im.decode(); } catch {}
         if (dead) { URL.revokeObjectURL(url); break; }
+        // erstes (kleines) Bild bleibt als Rückfall erhalten, scharfe Versionen werden ersetzt
         const old = c.url; c.url = url; c.res = vp.width; c.img.src = url; c.el.classList.add('ready');
-        if (old) setTimeout(() => URL.revokeObjectURL(old), 400);
+        if (!c.low) { c.low = url; c.lowRes = vp.width; }
+        else if (old && old !== c.low) setTimeout(() => URL.revokeObjectURL(old), 400);
+        if (c.url !== c.low) { hiRes.delete(c); hiRes.add(c); trim(); }
       } catch (e) { console.warn(e); c.res = 1e9; }
     }
     working = false;
+  };
+  // Speicher (iOS): höchstens 6 scharfe Bilder, die ältesten unsichtbaren fallen aufs kleine Bild zurück
+  const hiRes = new Set();
+  const trim = keep => {
+    for (const c of hiRes) {
+      if (hiRes.size <= 6) break;
+      if (keep?.has(c)) continue;
+      hiRes.delete(c);
+      if (!cards.includes(c) || !c.low || c.url === c.low) continue;
+      const hi = c.url; c.url = c.low; c.res = c.lowRes; c.img.src = c.low;
+      setTimeout(() => URL.revokeObjectURL(hi), 400);
+    }
   };
   const upgradeVisible = () => {
     const x0 = -cam.x / cam.z, y0 = -cam.y / cam.z, x1 = x0 + VW / cam.z, y1 = y0 + VH / cam.z;
     const vis = cards.filter(c => c.x < x1 && c.x + c.w > x0 && c.y < y1 && c.y + c.h > y0);
     if (vis.length > 40) return;                                    // weit herausgezoomt: kleine Bilder reichen
-    vis.forEach(c => want(c, Math.min(1500, Math.round(c.w * cam.z * dpr)), true));
+    // Bildbreite = Bildschirm-Pixel der Karte (bis 3× Retina), große Zooms nur für wenige Karten
+    const cap = vis.length <= 4 ? 3000 : vis.length <= 12 ? 2000 : 1400;
+    vis.forEach(c => { if (hiRes.has(c)) { hiRes.delete(c); hiRes.add(c); } });   // zuletzt gesehen = zuletzt verdrängt
+    trim(new Set(vis));
+    vis.forEach(c => want(c, Math.min(cap, Math.round(c.w * cam.z * dpr)), true));
   };
 
   // ---------- PDFs laden ----------
@@ -252,7 +279,7 @@ export async function lightbox({ sources: src0 = [], ctx = {} }) {
     el.classList.remove('show');
     await new Promise(r => setTimeout(r, reduced ? 0 : 260));
     el.remove(); document.body.classList.remove('lt-open');
-    cards.forEach(c => c.url && URL.revokeObjectURL(c.url));
+    cards.forEach(c => { if (c.url) URL.revokeObjectURL(c.url); if (c.low && c.low !== c.url) URL.revokeObjectURL(c.low); });
     sources.forEach(S => S.own && closePdf(S.pdf));
     resolve();
   }
