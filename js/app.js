@@ -29,7 +29,7 @@ import { initLinks, linksSheet } from './links.js';
 import { renameSheet } from './titles.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.60.1';
+export const VERSION = '1.61.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -1315,7 +1315,9 @@ async function renderSettings() {
 
     <div class="group-title">Darstellung</div>
     <div class="group"><div class="row"><span class="row-ic c-violet">${icon('moon')}</span><span class="row-main"><span class="row-title">Design</span></span>
-      <div class="seg" data-theme>${[['dark', 'Dunkel'], ['light', 'Hell'], ['system', 'Auto']].map(([v, l]) => `<button data-v="${v}" class="${th === v ? 'on' : ''}">${l}</button>`).join('')}</div></div></div>
+      <div class="seg" data-theme>${[['dark', 'Dunkel'], ['light', 'Hell'], ['system', 'Auto']].map(([v, l]) => `<button data-v="${v}" class="${th === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      <div class="row"><span class="row-ic c-orange">${icon('speaker')}</span><span class="row-main"><span class="row-title">Töne</span><span class="row-sub" style="display:block">Z. B. Aktenvernichter · folgt dem Stumm-Schalter</span></span>
+        <div class="seg" data-snd><button data-v="1" class="${settings.get('sounds') !== false ? 'on' : ''}">An</button><button data-v="0" class="${settings.get('sounds') !== false ? '' : 'on'}">Aus</button></div></div></div>
 
     <div class="group-title">Unterschrift & Stempel</div>
     <div class="group">
@@ -1363,6 +1365,7 @@ async function renderSettings() {
   const root = $('settings-list');
   root.querySelectorAll('[data-theme] button').forEach(b => b.onclick = () => { settings.set('theme', b.dataset.v); applyTheme(); renderSettings(); });
   root.querySelectorAll('[data-sd] button').forEach(b => b.onclick = () => { settings.set('stampDate', b.dataset.v === '1'); renderSettings(); });
+  root.querySelectorAll('[data-snd] button').forEach(b => b.onclick = () => { haptic(); settings.set('sounds', b.dataset.v === '1'); renderSettings(); });
   root.querySelectorAll('[data-lm] button').forEach(b => b.onclick = () => { settings.set('lowMem', b.dataset.v === '1'); renderSettings(); });
   root.querySelectorAll('[data-ks] button').forEach(b => b.onclick = () => { settings.set('keepScans', b.dataset.v === '1'); renderSettings(); });
   root.querySelector('[data-om]')?.addEventListener('change', e => { settings.set('onlineMode', e.target.value); savePrefs().catch(() => {}); toast('Modus gespeichert'); });

@@ -16,6 +16,7 @@ const DEFAULTS = {
   favOnly: false,
   smartShapes: true,     // Stift: grobe Formen einrasten lassen
   recentView: 'list',    // Startseite „Zuletzt“: list | flow
+  sounds: true,          // App-Töne (z. B. Aktenvernichter)
 };
 let cache;
 function load() { if (!cache) { try { cache = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { cache = { ...DEFAULTS }; } } return cache; }
