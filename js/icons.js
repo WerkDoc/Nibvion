@@ -55,6 +55,7 @@ const P = {
   stamp: '<path d="M5 21h14"/><path d="M5 17h14v-2a2 2 0 0 0-2-2h-3v-2.5a3.5 3.5 0 1 0-4 0V13H7a2 2 0 0 0-2 2z"/>',
   image: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4.5-4.5L6 21"/>',
   images: '<rect x="7" y="3" width="14" height="14" rx="2.5"/><path d="M3 7v11a3 3 0 0 0 3 3h11"/><path d="m21 13-3.5-3.5L11 16"/>',
+  camera: '<path d="M4 8a2 2 0 0 1 2-2h1.6l1.5-2h5.8l1.5 2H18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.5" r="3.5"/>',
   scan: '<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 9h10M7 12h10M7 15h6"/>',
   merge: '<rect x="3" y="3" width="8" height="11" rx="1.5"/><rect x="13" y="10" width="8" height="11" rx="1.5"/><path d="M7 17v1a2 2 0 0 0 2 2h1M17 7V6a2 2 0 0 0-2-2h-1"/>',
   pages: '<rect x="4" y="3" width="7" height="9" rx="1.5"/><rect x="13" y="3" width="7" height="9" rx="1.5"/><rect x="4" y="14" width="7" height="7" rx="1.5"/><path d="M16.5 15v5M14 17.5h5"/>',

@@ -5,6 +5,7 @@
 import { icon } from './icons.js';
 import { toast, busy, sheet, esc, haptic } from './ui.js';
 import { loadPdf, closePdf, pdfjsLib } from './pdfcore.js';
+import { beamButton, openBeamer, closeBeamer, beamActive } from './beamer.js';
 
 const L = () => window.PDFLib;
 
@@ -129,7 +130,7 @@ export async function formSheet(d, ctx) {
       <div class="row" style="padding:12px 2px 2px;border:0"><span class="row-main"><span class="row-title">Formular fixieren</span><span class="row-sub" style="display:block">Eingaben fest einbrennen, nicht mehr änderbar</span></span>
         <div class="seg" data-fix><button data-v="0" class="on">Aus</button><button data-v="1">An</button></div></div>
       <div class="btn-row"><button class="btn primary" data-ok>${icon('check')} Formular speichern</button></div>`,
-    onClose: () => closePdf(pdf),
+    onClose: () => { closeBeamer(); closePdf(pdf); },
     onMount(el, api) {
       const cv = el.querySelector('[data-cv]'), g = cv.getContext('2d');
       const info = el.querySelector('[data-info]'), panel = el.querySelector('[data-panel]');
@@ -213,12 +214,14 @@ export async function formSheet(d, ctx) {
         const nav = `<div class="fm-btns"><button class="btn" data-back ${idx <= 0 ? 'disabled' : ''}>${icon('chevronLeft')} Zurück</button><button class="btn primary" data-fwd>${idx >= editable.length - 1 ? 'Fertig' : `Weiter ${icon('chevronRight')}`}</button></div>`;
         if (f.type === 'text') {
           panel.innerHTML = `<div class="fm-lbl">${esc(f.label || 'Textfeld')}</div>
-            ${f.multi ? `<textarea class="field" data-v rows="3"></textarea>` : `<input class="field" data-v ${f.maxLen ? `maxlength="${f.maxLen}"` : ''} autocomplete="off">`}${nav}`;
+            ${f.multi ? `<textarea class="field" data-v rows="3"></textarea>` : `<input class="field" data-v ${f.maxLen ? `maxlength="${f.maxLen}"` : ''} autocomplete="off">`}${beamButton()}${nav}`;
           const inp = panel.querySelector('[data-v]');
           inp.value = values[f.name] || '';
           inp.oninput = () => { values[f.name] = inp.value; draw(); };
           inp.onkeydown = e => { if (e.key === 'Enter' && !f.multi) { e.preventDefault(); step(1); } };
-          setTimeout(() => { try { inp.focus({ preventScroll: true }); } catch { inp.focus(); } }, 60);
+          // Kamera-Text-Beamer: liefert immer das gerade offene Feld (Weiter/Zurück wechselt es)
+          panel.querySelector('[data-beam]')?.addEventListener('click', () => { haptic(); openBeamer({ target: () => panel.hidden ? null : panel.querySelector('input[data-v], textarea[data-v]') }); });
+          if (!beamActive()) setTimeout(() => { try { inp.focus({ preventScroll: true }); } catch { inp.focus(); } }, 60);
         } else if (f.type === 'choice') {
           panel.innerHTML = `<div class="fm-lbl">${esc(f.label || 'Auswahl')}</div>
             <div class="chips no-swipe fm-opts">${[{ v: '', t: '–' }, ...f.options].map(o => `<button class="chip ${values[f.name] === o.v ? 'on' : ''}" data-o="${esc(o.v)}">${esc(o.t || '–')}</button>`).join('')}</div>${nav}`;
