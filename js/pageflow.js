@@ -82,10 +82,8 @@ export function createPageFlow(host, o) {
     const pct = d => ((R - d * SP) / (2 * R) * 100).toFixed(3) + '%';
     const kc = steps.map(d => { const l = look(d); return `${pct(d)}{transform:${l.tf};opacity:${l.op}}`; }).join('');
     const ks = steps.map(d => `${pct(d)}{opacity:${look(d).sh.toFixed(3)}}`).join('');
-    const kz = steps.map(d => `${pct(d)}{z-index:${look(d).zi}}`).join('');
     const S = `[data-pgf="${id}"]`;
-    kfEl.textContent = `@keyframes pgfc${id}_${g}{${kc}}@keyframes pgfs${id}_${g}{${ks}}@keyframes pgfz${id}_${g}{${kz}}
-${S} .pgf-slot{animation:pgfz${id}_${g} linear both;animation-timeline:--pgfv}
+    kfEl.textContent = `@keyframes pgfc${id}_${g}{${kc}}@keyframes pgfs${id}_${g}{${ks}}
 ${S} .pgf-card{animation:pgfc${id}_${g} linear both;animation-timeline:--pgfv}
 ${S} .pgf-sh{animation:pgfs${id}_${g} linear both;animation-timeline:--pgfv}`;
   };
@@ -146,6 +144,17 @@ ${S} .pgf-sh{animation:pgfs${id}_${g} linear both;animation-timeline:--pgfv}`;
       c.el.style.transform = l.tf; c.el.style.opacity = l.op; c.sh.style.opacity = l.sh; c.slot.style.zIndex = l.zi;
     });
   };
+  // Stapelreihenfolge per JS (als Scroll-Animation hinkt z-index in Safari beim Schwung hinterher →
+  // Karten „verkeilen“ sich). Näher an der Mitte = oben; bei Gleichstand die linke.
+  const order = () => {
+    const mid = sc.scrollLeft + W / 2;
+    cards.forEach(c => {
+      if (c.el.style.display === 'none') return;
+      const d = (c.slot.offsetLeft + c.slot.offsetWidth / 2 - mid) / SP;
+      const z = String(Math.max(1, 1000 - Math.round(Math.abs(d) * 100) * 2 - (d > 0 ? 1 : 0)));
+      if (c.slot.style.zIndex !== z) c.slot.style.zIndex = z;
+    });
+  };
   const info = () => {
     const list = o.list(), n = list.length, p = list[cur];
     capEl.textContent = n ? `Seite ${cur + 1} von ${n}` : 'Keine Seiten';
@@ -175,7 +184,7 @@ ${S} .pgf-sh{animation:pgfs${id}_${g} linear both;animation-timeline:--pgfv}`;
       const pos = posNow(), n = o.list().length;
       const k = Math.max(0, Math.min(n - 1, Math.round(pos)));
       if (k !== cur) { cur = k; haptic(); info(); }
-      if (!SDA) placeJS();
+      if (!SDA) placeJS(); else order();
     });
     clearTimeout(settleT); settleT = setTimeout(() => { if (!dead) { centerStrip(); loadHi(); } }, 140);
   };
@@ -309,7 +318,7 @@ ${S} .pgf-sh{animation:pgfs${id}_${g} linear both;animation-timeline:--pgfv}`;
         sc.style.scrollSnapType = 'none';
         sl.style.transition = 'width .34s cubic-bezier(.3,.7,.3,1)'; sl.style.width = '0px';
         if (!SDA) { const t0 = performance.now(), loop = () => { if (dead) return; placeJS(); if (performance.now() - t0 < 400) requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
-        setTimeout(() => { sl.remove(); sc.style.scrollSnapType = ''; if (!SDA) placeJS(); }, 380);
+        setTimeout(() => { sl.remove(); sc.style.scrollSnapType = ''; if (!SDA) placeJS(); else order(); }, 380);
       }
       void c.el.offsetWidth;
       const vy = g ? Math.min(-0.8, g.vy) : -1;
@@ -350,7 +359,7 @@ ${S} .pgf-sh{animation:pgfs${id}_${g} linear both;animation-timeline:--pgfv}`;
   };
   const ro = new ResizeObserver(() => {
     const k = cur; measure(); cards.forEach(c => { c.h = 0; }); build();
-    sc.scrollLeft = k * SP; cur = k; info(); if (!SDA) placeJS();
+    sc.scrollLeft = k * SP; cur = k; info(); if (!SDA) placeJS(); else order();
   });
   ro.observe(root);
   measure();
@@ -363,7 +372,7 @@ ${S} .pgf-sh{animation:pgfs${id}_${g} linear both;animation-timeline:--pgfv}`;
       k = Math.max(0, Math.min(n - 1, k));
       if (jump || reduced) { sc.scrollLeft = k * SP; cur = k; }
       else { cur = Math.max(0, Math.min(n - 1, Math.round(posNow()))); go(k); }
-      info(); if (!SDA) placeJS();
+      info(); if (!SDA) placeJS(); else order();
       centerStrip(); loadHi();
     },
     destroy() { dead = true; cancelAnimationFrame(raf); clearTimeout(settleT); ro.disconnect(); },
