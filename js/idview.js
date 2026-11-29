@@ -278,9 +278,24 @@ function paintView() {
   el.querySelector('[data-more]').onclick = moreMenu;
 }
 
-async function sharePdf() {
-  const f = await db.get('files', view.d.id);
-  if (f) shareBytes(new Uint8Array(f.data), view.d.name);
+// Teilen: Sicher-Teilen-Sheet (geschützte Kopie mit Wasserzeichen & Schwärzung – oder Original)
+async function sharePdf() { if (view) await secureShareFor(view.d, view.states); }
+export async function secureShareDoc(id) {
+  const d = await db.get('docs', id); if (!d?.idSides?.length) return false;
+  busy(true, 'Wird vorbereitet …');
+  let states; try { states = await loadSides(d); } finally { busy(false); }
+  return secureShareFor(d, states);
+}
+async function secureShareFor(d, states) {
+  const { secureShare } = await import('./secureshare.js');
+  const sides = []; for (const st of states) { sides.push(await finalCanvas(st, 1800)); await tick(); }
+  secureShare({
+    name: d.name, cat: d.idCat || 'other', sides, labels: states.map((_, k) => stName(states, k)),
+    compose: cs => composePdf(cs, d.idCat, d.idSize),
+    original: async () => new Uint8Array((await db.get('files', d.id)).data),
+    share: shareBytes,
+  });
+  return true;
 }
 async function rename() {
   const d = view.d, n = await promptDlg('Umbenennen', d.name.replace(/\.pdf$/i, ''), 'Speichern');
