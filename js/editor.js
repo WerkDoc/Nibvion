@@ -229,6 +229,8 @@ export async function hideDocs(pred) {
 }
 let docPicker = null;
 export const setDocPicker = fn => { docPicker = fn; };
+let toolCtxFn = null;
+export const setToolCtx = fn => { toolCtxFn = fn; };
 
 // ======================= Lese-Position & Lesezeichen =======================
 // Position = Seite + Anteil innerhalb der Seite (unabhängig vom Zoom)
@@ -2010,6 +2012,7 @@ function moreSheet() {
         <button class="row" data-a="measure"><span class="row-ic c-orange">${icon('ruler')}</span><span class="row-main"><span class="row-title">Messen & Maßstab</span><span class="row-sub">Strecken, Umfang & Flächen · Maßstab ${scaleName(scaleFor(currentPage()))}</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="view"><span class="row-ic c-orange">${icon('pages')}</span><span class="row-main"><span class="row-title">Seitenansicht</span><span class="row-sub">${{ single: 'Einzelseite', flip: 'Buch-Umblättern (3D)' }[settings.get('viewMode')] || 'Endlos-Scrollen'} · umschalten</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="reader"><span class="row-ic c-teal">${icon('book')}</span><span class="row-main"><span class="row-title">Lesemodus</span><span class="row-sub">Fließtext fürs Handy · Schriftgröße & Farben</span></span>${icon('chevronRight')}</button>
+        <button class="row" data-a="lightbox"><span class="row-ic c-amber">${icon('lightbox')}</span><span class="row-main"><span class="row-title">Leuchttisch</span><span class="row-sub">Seiten frei auslegen, vergleichen & neu sammeln</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="explode"><span class="row-ic c-violet">${icon('layers')}</span><span class="row-main"><span class="row-title">3D-Ebenen-Explosion</span><span class="row-sub">Seite in Hintergrund, Bilder, Text, Vektoren & Stempel zerlegen</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="present"><span class="row-ic c-violet">${icon('present')}</span><span class="row-main"><span class="row-title">Präsentieren</span><span class="row-sub">Vollbild mit Laserpointer</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="info"><span class="row-ic c-blue">${icon('gauge')}</span><span class="row-main"><span class="row-title">Dokument-Info & Qualitäts-Check</span><span class="row-sub">Format, Schriften, Bildauflösung, Formularfelder</span></span>${icon('chevronRight')}</button>
@@ -2035,6 +2038,7 @@ function moreSheet() {
         if (a === 'view') return viewSheet();
         if (a === 'present') return present();
         if (a === 'explode') return explode();
+        if (a === 'lightbox') return lightboxHere();
         if (a === 'reader') return reader();
         if (a === 'info') return docInfo();
         if (a === 'fix') return fixSheet();
@@ -2137,6 +2141,22 @@ async function pageView(mode, auto = false) {
     if (r.page !== currentPage()) { const p = E.pages[r.page]; if (p) $('ed-scroll').scrollTop = Math.max(0, p.el.offsetTop - 12); updPageChip(); rerenderVisible(); }
   } catch (e) { console.error(e); busy(false); toast('Ansicht konnte nicht geöffnet werden', true); }
   finally { E.hidden = false; if (E.open) rerenderVisible(); if (temp) setTimeout(() => closePdf(temp), 600); }
+}
+
+// ======================= Leuchttisch =======================
+// src: aus „Seiten verwalten“ (aktuelle Reihenfolge/Drehung, ohne Speichern) – sonst das aktuelle PDF
+async function lightboxHere(src, beforeOpen) {
+  const c0 = toolCtxFn?.(); if (!c0 || !E.doc) return;
+  // Neues PDF öffnen: vorher z. B. „Seiten verwalten“ schließen
+  const ctx = { ...c0, openDoc: id => { beforeOpen?.(); setTimeout(() => c0.openDoc(id), beforeOpen ? 320 : 0); } };
+  try {
+    let source = src;
+    if (!source) { await saveNow(); busy(true, 'Leuchttisch wird vorbereitet …'); source = { name: E.doc.name, bytes: await ctx.docBytes(E.doc) }; busy(false); }
+    const { lightbox } = await import('./lightbox.js');
+    E.hidden = true;
+    await lightbox({ sources: [source], ctx });
+  } catch (e) { console.error(e); busy(false); toast('Leuchttisch konnte nicht geöffnet werden', true); }
+  finally { E.hidden = false; if (E.open) rerenderVisible(); }
 }
 
 // ======================= 3D-Ebenen-Explosion =======================
@@ -2266,7 +2286,7 @@ async function pageManager() {
   let blank = null;            // Vorlage für neue Seiten am Ende ({ tpl, n, … }) oder null
   sheet({
     title: 'Seiten verwalten',
-    html: `<div class="pm-bar"><p class="pm-tip" data-tip></p><div class="seg pm-view" data-view><button data-v="grid">${icon('grid')}Raster</button><button data-v="flow">${icon('coverflow')}Cover-Flow</button></div></div>
+    html: `<div class="pm-bar"><p class="pm-tip" data-tip></p><div class="seg pm-view" data-view><button data-v="grid">${icon('grid')}Raster</button><button data-v="flow">${icon('coverflow')}Cover-Flow</button><button data-v="lt" aria-label="Leuchttisch">${icon('lightbox')}<span class="pm-lt">Leuchttisch</span></button></div></div>
       <div class="pm-tools"><button class="chip" data-findblank>${icon('pageBlank')} Leere Seiten finden</button><button class="chip" data-duplex>${icon('duplex')} Duplex sortieren</button></div>
       <div class="page-grid no-swipe" data-grid></div>
       <div class="pm-flow" data-flow hidden></div>
@@ -2406,7 +2426,11 @@ async function pageManager() {
           : 'Seite halten und hochschnippen = löschen';
         if (isFlow) { if (!flow) flow = createPageFlow(flowEl, flowOps); else flow.refresh(flow.cur, true); }
       };
-      el.querySelectorAll('[data-view] button').forEach(b => b.onclick = () => { haptic(); setView(b.dataset.v); });
+      el.querySelectorAll('[data-view] button').forEach(b => b.onclick = () => {
+        haptic();
+        if (b.dataset.v === 'lt') return lightboxHere({ name: E.doc.name, bytes: E.bytes, pdf: E.pdf, pages: order.map(p => ({ i: p.i, rot: p.rot || 0 })) }, () => api.close());
+        setView(b.dataset.v);
+      });
       render();
       setView(settings.get('pmView') === 'grid' ? 'grid' : 'flow');
       el.querySelector('[data-blank]').onclick = async () => {

@@ -14,7 +14,7 @@ import { keepScan, loadScan, hasScan, keepScansOn, scanUsage, clearScans, pruneS
 import { moveToTrash, purgeExpired, trashSheet, isDeleted, TRASH_DAYS } from './trash.js';
 import { searchSheet, extractText } from './search.js';
 import { createBackup, shareBackup, readBackup, restoreBackup } from './backup.js';
-import { initEditor, openEditor, shareBytes, downloadBytes, closeEditorIfOpen, setDocPicker, hideDocs } from './editor.js';
+import { initEditor, openEditor, shareBytes, downloadBytes, closeEditorIfOpen, setDocPicker, setToolCtx, hideDocs } from './editor.js';
 import { signatureSheet, stampSheet } from './assets.js';
 import { settings, applyTheme } from './settings.js';
 import { initMerge, mergeFlow } from './merge.js';
@@ -29,7 +29,7 @@ import { initLinks, linksSheet } from './links.js';
 import { renameSheet } from './titles.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.59.0';
+export const VERSION = '1.60.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -310,6 +310,7 @@ const TOOL_GROUPS = [
     { id: 'sign', label: 'Füllen & unterschreiben', sub: 'Unterschrift, Datum, Haken, Stempel', icon: 'sign', c: 'c-green' },
     { id: 'form', label: 'Formular ausfüllen', sub: 'Felder in PDF-Formularen ausfüllen', icon: 'form', c: 'c-blue' },
     { id: 'pages', label: 'Seiten verwalten', sub: 'Drehen, sortieren, löschen', icon: 'pages', c: 'c-teal' },
+    { id: 'lightbox', label: 'Leuchttisch', sub: 'Seiten aus mehreren PDFs frei auslegen, vergleichen & neu sammeln', icon: 'lightbox', c: 'c-amber' },
     { id: 'measure', label: 'Messen & Maßstab', sub: 'Strecken, Umfang & Flächen in Plänen – 1:100, kalibrieren', icon: 'ruler', c: 'c-orange' },
     { id: 'hf', label: 'Kopf- & Fußzeile', sub: 'Seitenzahlen, Datum oder eigener Text', icon: 'text', c: 'c-orange' },
     { id: 'crop', label: 'Seiten zuschneiden', sub: 'Ränder entfernen · auf DIN A4 vereinheitlichen', icon: 'fit', c: 'c-blue' },
@@ -374,7 +375,7 @@ const TOOL_KEYS = {
   workflows: 'automatisch ablauf schnell 1-tap aktion', edit: 'ändern korrigieren text tippen schreiben abdecken',
   comment: 'markieren textmarker notiz anmerkung kommentar highlight', draw: 'stift malen skizze freihand',
   sign: 'unterschrift signatur unterzeichnen stempel datum haken ausfüllen', form: 'formular felder ausfüllen antrag',
-  pages: 'seiten drehen sortieren löschen reihenfolge verschieben', measure: 'messen maßstab plan fläche länge umfang meter',
+  pages: 'seiten drehen sortieren löschen reihenfolge verschieben', lightbox: 'leuchttisch lightbox auslegen tisch vergleichen sortieren sammeln mehrere pdfs fotograf', measure: 'messen maßstab plan fläche länge umfang meter',
   hf: 'seitenzahl nummerieren kopfzeile fußzeile datum', crop: 'zuschneiden ränder a4 beschneiden', duplex: 'duplex vorderseite rückseite sortieren',
   spreads: 'doppelseite buch heft teilen', poster: 'poster kacheln groß drucken a4', links: 'link url webadresse',
   blankpages: 'leer leere seiten entfernen rückseiten', scan: 'kamera scannen foto dokument fotografieren', imgscan: 'foto bild mediathek scannen gerade',
@@ -531,6 +532,7 @@ function runTool(id) {
     case 'imgscan': return imageSheet('imgscan');
     case 'img2pdf': return imageSheet('images');
     case 'collage': return lazyTool('./collage.js', 'collageSheet', {});
+    case 'lightbox': return docPicker('Leuchttisch', 'Die Seiten werden auf einem beleuchteten Tisch ausgebreitet. Mit „+ PDF“ legst du Seiten aus weiteren PDFs dazu.', d => lazyTool('./lightbox.js', 'lightboxTool', d));
     case 'merge': return mergeSheet();
     case 'translate': return translateTool();
     case 'blank': return newBlank();
@@ -1144,7 +1146,8 @@ function compressSheet(d) {
 }
 
 // ----- Schwärzen / Formular / Aufteilen (eigene Module, erst bei Bedarf geladen) -----
-const toolCtx = () => ({ docBytes, storeResult, saveNewDoc, renderRecents, openDoc, allDocs, importFile });
+const toolCtx = () => ({ docBytes, storeResult, saveNewDoc, renderRecents, openDoc, allDocs, importFile,
+  pickDoc: () => new Promise(res => docPicker('PDF hinzufügen', 'Die Seiten werden zusätzlich auf den Leuchttisch gelegt.', res)) });
 async function lazyTool(mod, fn, d) {
   if (!d) return;
   try { const m = await import(mod); return m[fn](d, toolCtx()); }
@@ -1562,6 +1565,7 @@ async function init() {
   hydrateIcons(document);
   initEditor();
   setDocPicker(() => chooseDoc('view', 'Weiteres PDF öffnen'));
+  setToolCtx(toolCtx);
   import('./workflows.js').then(m => m.initWorkflows({ docPicker, docBytes, storeResult, renderRecents, openDoc, onPins: renderQuick })).catch(e => console.warn(e));
   crashCheck();
   renderQuick(); renderTools();
