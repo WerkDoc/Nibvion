@@ -691,6 +691,10 @@ svg.layer .titem.rev { animation: titemIn .45s cubic-bezier(.2,.9,.3,1.2) both; 
 body.cam-open .backdrop { z-index: calc(140 + var(--sd, 0) * 2); }
 body.cam-open .sheet { z-index: calc(141 + var(--sd, 0) * 2); }
 body.cam-open .toast, body.cam-open #toast { z-index: 150; }
+/* Leuchttisch / 3D-Ebenen (z-index 140): Auswahlfenster und Hinweise darüber legen */
+body.lt-open .backdrop, body.xpl-open .backdrop { z-index: calc(150 + var(--sd, 0) * 2); }
+body.lt-open .sheet, body.xpl-open .sheet { z-index: calc(151 + var(--sd, 0) * 2); }
+body.lt-open #toast, body.xpl-open #toast { z-index: 200; }
 
 /* ---------- Schwärzen / Formular (Seitenansicht mit Fingereingabe) ---------- */
 .rd-search { display: flex; gap: 8px; }

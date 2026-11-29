@@ -215,6 +215,7 @@ export async function explodeView({ pdf, pageNo, info, name = '', objectsSvg, ob
       <div class="xpl-chips">${LAYERS.map(l => `<button class="xpl-chip on" data-t="${l.id}" aria-pressed="true" style="--lc:${l.c}">${icon(l.icon)}<span>${l.short || l.name}</span><small data-c="${l.id}"></small></button>`).join('')}</div>
     </div>`;
   document.body.appendChild(el);
+  document.body.classList.add('xpl-open');
   const stage = el.querySelector('.xpl-stage'), world = el.querySelector('.xpl-world');
   const gapIn = el.querySelector('[data-gap]'), rotIn = el.querySelector('[data-rot]');
   const planes = Object.fromEntries(LAYERS.map(l => [l.id, el.querySelector(`.xpl-pl[data-l="${l.id}"]`)]));
@@ -268,7 +269,7 @@ export async function explodeView({ pdf, pageNo, info, name = '', objectsSvg, ob
   // ---- Schließen (geht auch, während die Ebenen noch laden) ----
   let resolve; const result = new Promise(r => { resolve = r; });
   let closing = false;
-  const finish = () => { dead = true; ro.disconnect(); cancelAnimationFrame(raf); el.remove(); resolve(); };
+  const finish = () => { dead = true; ro.disconnect(); cancelAnimationFrame(raf); el.remove(); document.body.classList.remove('xpl-open'); resolve(); };
   const close = () => {
     if (closing) return; closing = true;
     haptic();
