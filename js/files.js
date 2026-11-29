@@ -80,7 +80,7 @@ export async function renderFiles() {
   const sortDocs = a => a.sort((x, y) => (y.updated || 0) - (x.updated || 0));
 
   if (!folder) {
-    head.innerHTML = sel ? selHead() : `<h1 class="page-title">Dateien</h1><div class="fl-hbtns"><button class="icon-btn" data-sel aria-label="Auswählen">${icon('checkSquare')}</button><button class="icon-btn" data-action="search" aria-label="Suchen">${icon('search')}</button></div>`;
+    head.innerHTML = sel ? selHead() : `<h1 class="page-title">Dateien</h1><div class="fl-hbtns"><button class="icon-btn" data-flick aria-label="Schnips-Sortieren">${icon('flick')}</button><button class="icon-btn" data-sel aria-label="Auswählen">${icon('checkSquare')}</button><button class="icon-btn" data-action="search" aria-label="Suchen">${icon('search')}</button></div>`;
     const ids = new Set(fs.map(f => f.id));
     const count = id => docs.filter(d => d.folder === id).length;
     if (filt) {
@@ -129,7 +129,7 @@ export async function renderFiles() {
   if (!canSel) sel = null;
   head.innerHTML = sel ? selHead() : `<button class="icon-btn" data-back aria-label="Zurück">${icon('chevronLeft')}</button>
     <h1 class="page-title fl-title">${esc(cat ? cat.label : folder.name)}</h1>
-    ${canSel ? `<button class="icon-btn" data-sel aria-label="Auswählen">${icon('checkSquare')}</button>` : ''}
+    ${canSel ? `<button class="icon-btn" data-flick aria-label="Schnips-Sortieren">${icon('flick')}</button><button class="icon-btn" data-sel aria-label="Auswählen">${icon('checkSquare')}</button>` : ''}
     <button class="icon-btn" data-fm aria-label="Mehr">${icon('more')}</button>`;
   if (!sel) {
     head.querySelector('[data-back]').onclick = () => { haptic(); filt = null; if (curCat) curCat = null; else { const was = cur; cur = null; leftFolder(was); } renderFiles(); };
@@ -224,16 +224,75 @@ function bindDocRows(list, docs) {
     r.querySelector('[data-open]').onclick = () => { if (!r._lp) ctx.openDoc(d.id); };
     r.querySelector('.doc-thumb').onclick = () => { if (!r._lp) ctx.openDoc(d.id); };
     r.querySelector('[data-more]').onclick = () => ctx.docMenu(d);
-    // lange drücken → Auswahlmodus mit diesem Dokument
-    r.onpointerdown = e => {
-      if (e.target.closest('[data-more]')) return;
-      r._lp = false; const x0 = e.clientX, y0 = e.clientY;
-      const t = setTimeout(() => { r._lp = true; startSel([d.id]); }, 500);
-      const end = () => { clearTimeout(t); r.removeEventListener('pointerup', end); r.removeEventListener('pointercancel', end); r.removeEventListener('pointermove', mv); };
-      const mv = ev => { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8) end(); };
-      r.addEventListener('pointerup', end); r.addEventListener('pointercancel', end); r.addEventListener('pointermove', mv);
-    };
+    // lange drücken → Karte hebt ab: loslassen = Auswahlmodus, ziehen = Schnips-Sortieren
+    holdToFlick(r, d);
     r.oncontextmenu = e => e.preventDefault();
+  });
+}
+
+// ---------- Schnips-Sortieren (Flick-to-Folder) ----------
+// Ziele: alle normalen Ordner (ohne den offenen), im Ordner zusätzlich „Ohne Ordner“, dazu die Farb-Tags
+async function flickTargets() {
+  const fs = (await folders()).filter(f => f.type !== 'id' && f.id !== cur)
+    .map(f => ({ id: f.id, name: f.name, c: tagC(f.color), locked: isLockedFolder(f.id) && !isOpenFolder(f.id) }));
+  if (cur) fs.unshift({ id: '', name: 'Ohne Ordner', icon: 'file' });
+  return { folders: fs, tags: TAGS, tagOrder: () => TAGS.map(t => t.id) };
+}
+async function flickMode() {
+  const docs = [...shown];
+  if (!docs.length) return toast('Keine Dateien zum Sortieren');
+  haptic();
+  const { flickSort } = await import('./flick.js');
+  const t = await flickTargets();
+  await flickSort({ ...t, docs, title: cur ? 'Schnips-Sortieren' : 'Unsortierte Dateien', onDone: () => renderFiles() });
+}
+// Gedrückthalten (≈ 450 ms): Karte hebt ab. Danach ziehen → Ziel-Fächer; loslassen ohne Ziehen → Auswahl.
+// Touch-Events, damit Safari das Ziehen nicht als Scrollen übernimmt (touchmove mit preventDefault).
+function holdToFlick(r, d) {
+  let st = null;
+  const reset = () => { clearTimeout(st?.timer); r.classList.remove('fk-arm'); st = null; };
+  const arm = () => { if (!st) return; st.armed = true; r._lp = true; haptic(); r.classList.add('fk-arm'); };
+  // Modul und Ziele schon beim Gedrückthalten laden, damit das Ziehen ohne Verzögerung (synchron) startet
+  const go = async t => {
+    const s = st; reset(); if (!s) return;
+    r._drag = true;
+    const fk = s.fk || await import('./flick.js'), tg = s.tg || await s.targets;
+    fk.flickDrag(r, d, t, { ...tg, onDone: () => renderFiles() }).finally(() => { r._drag = false; });
+  };
+  const start = (x, y, id) => {
+    r._lp = false;
+    const s = st = { x, y, id, armed: false, timer: setTimeout(arm, 450) };
+    import('./flick.js').then(m => { s.fk = m; });
+    s.targets = flickTargets().then(v => (s.tg = v));
+  };
+  r.addEventListener('touchstart', e => {
+    if (sel || e.touches.length > 1 || e.target.closest('[data-more]')) return reset();
+    const t = e.changedTouches[0]; start(t.clientX, t.clientY, t.identifier);
+  }, { passive: true });
+  r.addEventListener('touchmove', e => {
+    if (r._drag) { e.preventDefault(); return; }              // Karte fliegt: Liste darf nicht scrollen
+    if (!st) return;
+    const t = [...e.changedTouches].find(x => x.identifier === st.id); if (!t) return;
+    const dist = Math.hypot(t.clientX - st.x, t.clientY - st.y);
+    if (!st.armed) { if (dist > 8) reset(); return; }               // normales Scrollen
+    e.preventDefault();
+    if (dist > 6 && !st.going) { st.going = true; go(t); }
+  }, { passive: false });
+  const end = () => { if (st?.armed && !st.going) { reset(); startSel([d.id]); } else reset(); };
+  r.addEventListener('touchend', end); r.addEventListener('touchcancel', reset);
+  // Maus (Desktop)
+  r.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'mouse' || sel || e.button || e.target.closest('[data-more]')) return;
+    start(e.clientX, e.clientY, 'mouse');
+    const mv = ev => {
+      if (!st) return off();
+      const dist = Math.hypot(ev.clientX - st.x, ev.clientY - st.y);
+      if (!st.armed) { if (dist > 8) { reset(); off(); } return; }
+      if (dist > 6 && !st.going) { st.going = true; off(); go({ identifier: 'mouse', clientX: ev.clientX, clientY: ev.clientY }); }
+    };
+    const up = () => { off(); end(); };
+    const off = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
+    addEventListener('pointermove', mv); addEventListener('pointerup', up);
   });
 }
 
@@ -243,6 +302,7 @@ const selHead = () => `<button class="link-btn sel-cancel" data-cancel>Abbrechen
   <button class="link-btn sel-all" data-all>${shown.length && shown.every(d => sel.has(d.id)) ? 'Keine' : 'Alle auswählen'}</button>`;
 function bindHead(head) {
   head.querySelector('[data-sel]')?.addEventListener('click', () => startSel([]));
+  head.querySelector('[data-flick]')?.addEventListener('click', () => flickMode());
   head.querySelector('[data-cancel]')?.addEventListener('click', () => { haptic(); endSel(); });
   head.querySelector('[data-all]')?.addEventListener('click', () => {
     const all = shown.length && shown.every(d => sel.has(d.id));
