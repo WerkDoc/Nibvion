@@ -103,9 +103,11 @@ ${S} .cf-sh{animation:cfs${id}_${g} linear both;animation-timeline:--cfv}`;
   };
   // Scharfe Titelbilder (HD) für die Mitte und die Nachbarn – nacheinander, Mitte zuerst
   const hdDone = new Set(); let hdBusy = false;
+  // Rendern blockiert kurz den Haupt-Thread (große Scans!) → nur in Ruhe, nie während gewischt wird
   const loadHd = async () => {
     if (!opt.hd || hdBusy || dead) return;
-    const i = [focus, focus + 1, focus - 1, focus + 2, focus - 2].find(j => j >= 0 && j < n && !hdDone.has(j));
+    if (performance.now() - lastScroll < 450 || touching) return settleHd();
+    const i = [focus, focus + 1, focus - 1].find(j => j >= 0 && j < n && !hdDone.has(j));
     if (i == null) return;
     hdDone.add(i); hdBusy = true;
     try {
@@ -118,20 +120,23 @@ ${S} .cf-sh{animation:cfs${id}_${g} linear both;animation-timeline:--cfv}`;
       }
     } catch {}
     hdBusy = false;
-    loadHd();
+    setTimeout(loadHd, 120);                                   // Luft für Eingaben zwischen zwei Bildern
   };
   let hdT = 0;
-  const settleHd = () => { clearTimeout(hdT); hdT = setTimeout(loadHd, 160); };
+  const settleHd = () => { clearTimeout(hdT); hdT = setTimeout(loadHd, 500); };
   const posNow = () => sc.scrollLeft / SP;
   // Stapelreihenfolge per JS bei jedem Bild: Karte näher an der Mitte liegt oben. (Als Scroll-Animation
   // hinkt z-index in Safari beim Schwung-Scrollen hinterher → Karten „verkeilen“ sich.) Feine Stufen,
   // bei Gleichstand gewinnt die linke Karte – so gibt es nie zwei gleich hohe Nachbarn.
-  const zs = new Array(n).fill(-1);
+  const zs = new Array(n).fill(-1), vis = new Array(n).fill(null);
   const order = () => {
     const p = posNow();
     for (let i = 0; i < n; i++) {
       const d = i - p, z = Math.max(1, 1000 - Math.round(Math.abs(d) * 100) * 2 - (d > 0 ? 1 : 0));
       if (z !== zs[i]) { zs[i] = z; slots[i].style.zIndex = z; }
+      // weit entfernte Karten ganz ausblenden: keine eigene Grafik-Ebene → weniger Speicher (leere Karten)
+      const far = Math.abs(d) > D + 1;
+      if (far !== vis[i]) { vis[i] = far; cards[i].style.visibility = far ? 'hidden' : ''; }
     }
   };
   let raf = 0;
@@ -173,13 +178,21 @@ ${S} .cf-sh{animation:cfs${id}_${g} linear both;animation-timeline:--cfv}`;
   };
   sc.addEventListener('pointerup', mEnd); sc.addEventListener('pointercancel', mEnd);
   // Tipp: Mitte öffnet, Nachbar springt in die Mitte. Ein Tipp, der nur den Schwung stoppt, zählt nicht.
-  let downAt = 0;
-  sc.addEventListener('pointerdown', () => { downAt = performance.now(); }, { capture: true });
+  // Geöffnet wird nur, wenn der Cover-Flow wirklich ruht (eingerastet, kein Schwung) und genau die
+  // Karte in der Mitte angetippt wurde – die Mitte wird dafür frisch aus der Scroll-Lage bestimmt.
+  let downAt = 0, downPos = 0, touching = false;
+  sc.addEventListener('pointerdown', () => { downAt = performance.now(); downPos = posNow(); }, { capture: true });
+  sc.addEventListener('touchstart', () => { touching = true; }, { passive: true });
+  const tEnd = () => { touching = false; settleHd(); };
+  sc.addEventListener('touchend', tEnd, { passive: true }); sc.addEventListener('touchcancel', tEnd, { passive: true });
   root.addEventListener('click', e => {
     const c = e.target.closest('.cf-card'); if (!c) return;
-    if (downAt - lastScroll < 120 || performance.now() - (sc._noClick || 0) < 300) return;
+    const p = posNow(), mid = Math.round(p);
+    const moving = Math.abs(p - mid) > 0.04 || Math.abs(p - downPos) > 0.04;
+    if (moving || downAt - lastScroll < 220 || performance.now() - (sc._noClick || 0) < 300) return;
+    if (mid !== focus) setFocus(mid);
     const i = +c.dataset.i;
-    if (i === focus) opt.onOpen?.(i); else { haptic(); goTo(i); }
+    if (i === mid) opt.onOpen?.(i); else { haptic(); goTo(i); }
   });
   root.addEventListener('keydown', e => {
     if (e.key === 'ArrowRight') { goTo(focus + 1); e.preventDefault(); }
