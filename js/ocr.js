@@ -500,3 +500,31 @@ function isBold(ctx, x0, y0, x1, y1, size) {
     return runs[runs.length >> 1] / size > 0.12;
   } catch { return false; }
 }
+
+// ================= Kamera-Text-Beamer =================
+/**
+ * Liest einen Kamera-Ausschnitt (bereits aufbereitet) und liefert sichere Textzeilen.
+ * Nutzt denselben Worker wie „Text ändern“ – Tesseract wird nur einmal geladen.
+ * → [{ t, conf (0..100), y (0..1, Mitte der Zeile) }]
+ */
+export async function beamLines(canvas) {
+  const w = await edWorker();
+  try {
+    const { data } = await w.recognize(canvas, {}, { blocks: true, text: false });
+    const out = [], H = canvas.height || 1;
+    for (const b of data.blocks || []) for (const par of b.paragraphs || []) for (const line of par.lines || []) {
+      const ws = (line.words || []).filter(x => x.text && x.text.trim() && x.confidence >= 45);
+      if (!ws.length) continue;
+      const t = ws.map(x => x.text.trim()).join(' ').replace(/\s{2,}/g, ' ').trim();
+      const an = (t.match(/[\p{L}\p{N}]/gu) || []).length;
+      if (an < 3 || an < t.replace(/\s/g, '').length * 0.6) continue;     // Zeichensalat (Muster, Kanten) verwerfen
+      const conf = ws.reduce((s, x) => s + x.confidence, 0) / ws.length;
+      if (conf < 55) continue;
+      out.push({ t, conf, y: (line.bbox.y0 + line.bbox.y1) / 2 / H });
+    }
+    return out;
+  } finally {
+    clearTimeout(edIdle);
+    edIdle = setTimeout(releaseEditOcr, 90000);
+  }
+}

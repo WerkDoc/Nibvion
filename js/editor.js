@@ -11,6 +11,7 @@ import { initScrubber, toggleScrubber, scrubberReset, scrubberSync } from './scr
 import { settings } from './settings.js';
 import { createPageFlow } from './pageflow.js';
 import { ocrEditItems, releaseEditOcr } from './ocr.js';
+import { beamButton, openBeamer, closeBeamer } from './beamer.js';
 import { initBookmark, ringHtml, setRing } from './bookmark.js';
 import { initTabs } from './doctabs.js';
 import { geom, labelBox, linesPath, fillPath, dotsPath, MEASURE_COLOR, DEFAULT_SCALE, ratioScale, calScale, scaleName, approxRatio, PRESETS, UNITS, snapAngle, createLoupe, labelSize, valueOf, fmtLen, fmtArea, pathLen as mLen, polyArea } from './measure.js';
@@ -1598,6 +1599,7 @@ function openTextEditor(o, isNew, isReplace) {
     title: isReplace ? 'Text ändern' : o.bg ? 'Notiz' : 'Text',
     html: `
       <textarea class="field" data-t placeholder="Text eingeben …">${esc(o.text)}</textarea>
+      ${beamButton()}
       <div class="txt-tools" style="margin-top:12px">
         <div class="stepper"><button data-s="-1">${icon('minus')}</button><span data-sz>${fmtSz(o.size)}</span><button data-s="1">${icon('plus')}</button></div>
         <button class="toggle ${o.bold ? 'on' : ''}" data-b>${icon('bold')}</button>
@@ -1620,10 +1622,12 @@ function openTextEditor(o, isNew, isReplace) {
       el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { el.querySelectorAll('[data-f]').forEach(x => x.classList.remove('on')); b.classList.add('on'); o.font = b.dataset.f; upd(); });
       ta.style.fontFamily = FONT_CSS[o.font] || ''; ta.style.fontStyle = o.italic ? 'italic' : ''; ta.style.fontWeight = o.bold ? '700' : '';
       el.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { el.querySelectorAll('[data-c]').forEach(x => x.classList.remove('on')); b.classList.add('on'); o.color = b.dataset.c; upd(); });
+      el.querySelector('[data-beam]')?.addEventListener('click', () => { haptic(); openBeamer({ target: ta }); });
       el.querySelector('[data-del]').onclick = () => { o._del = true; api.close(); };
       el.querySelector('[data-ok]').onclick = () => api.close();
     },
     onClose() {
+      closeBeamer();
       const empty = !String(o.text).trim() && !o.cover;
       if (o._del || empty) {
         E.objects = E.objects.filter(x => x !== o); E.sel = null; hideSelMenu();
