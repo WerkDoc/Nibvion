@@ -29,7 +29,7 @@ import { initLinks, linksSheet } from './links.js';
 import { renameSheet } from './titles.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.63.0';
+export const VERSION = '1.65.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -119,7 +119,7 @@ async function importPdfs(mode) {
 
 // Ausweise (mit gespeicherten Seiten) öffnen eine eigene Ansicht, alles andere den PDF-Editor
 async function openDoc(id, mode = 'view', page = 0) {
-  if ((mode === 'view' || mode === 'flip') && !page) { const d = await db.get('docs', id); if (d?.idSides?.length) return openIdView(id); }
+  if (mode === 'view' && !page) { const d = await db.get('docs', id); if (d?.idSides?.length) return openIdView(id); }
   openEditor(id, mode, renderRecents, page);
 }
 
@@ -177,23 +177,14 @@ async function renderRecents() {
   $('btn-fav').innerHTML = icon(favOnly ? 'heartFill' : 'heart');
   $('btn-fav').classList.toggle('on', !!favOnly);
   const list = $('recent-list');
-  const rv = settings.get('recentView'), flowOn = rv === 'flow', shelfOn = rv === 'shelf';
-  // Umschalter: Liste → Cover-Flow → Bücherregal → Liste (Symbol zeigt die nächste Ansicht)
-  const NEXT = { list: ['coverflow', 'Als Cover-Flow zeigen'], flow: ['shelf', 'Als Bücherregal zeigen'], shelf: ['list', 'Als Liste zeigen'] }[shelfOn ? 'shelf' : flowOn ? 'flow' : 'list'];
-  const vb = $('btn-view'); if (vb) { vb.innerHTML = icon(NEXT[0]); vb.setAttribute('aria-label', NEXT[1]); vb.classList.toggle('on', flowOn || shelfOn); }
-  recentFlow?.destroy(); recentFlow = null; list._shelf?.destroy();
+  const flowOn = settings.get('recentView') === 'flow';
+  const vb = $('btn-view'); if (vb) { vb.innerHTML = icon(flowOn ? 'list' : 'coverflow'); vb.setAttribute('aria-label', flowOn ? 'Als Liste zeigen' : 'Als Cover-Flow zeigen'); vb.classList.toggle('on', flowOn); }
+  recentFlow?.destroy(); recentFlow = null;
   list.classList.toggle('flow', flowOn && docs.length > 0);
-  list.classList.toggle('shelf', shelfOn && docs.length > 0);
   if (!docs.length) {
     list.innerHTML = favOnly && all.length
       ? `<div class="empty">${icon('heart')}<b>Noch keine Favoriten</b>Tippe bei einer PDF auf ⋯ → „Zu Favoriten hinzufügen“.</div>`
       : `<div class="empty">${icon('file')}<b>Noch keine PDFs</b>Tippe auf „PDF öffnen“ oder das <b style="display:inline;color:var(--accent)">+</b>, um loszulegen.</div>`;
-    return;
-  }
-  if (shelfOn) {
-    const { renderShelf } = await import('./shelf.js');
-    list._shelf?.destroy(); list.innerHTML = '';
-    renderShelf(list, docs, { openDoc: (id, mode) => openDoc(id, mode), docMenu });
     return;
   }
   if (flowOn) {
@@ -987,6 +978,8 @@ async function docBytes(d) {
 
 // Teilen-Dialog mit Kippkarte (Dateiliste / Startseite)
 async function shareDoc(d) {
+  // Ausweise & persönliche Dokumente: erst „Sicher teilen“ anbieten
+  if (d.idSides?.length) { const m = await import('./idview.js'); if (await m.secureShareDoc(d.id)) return; }
   const { shareDialog, coverImage, coverRatio } = await import('./tiltcard.js');
   const name = /\.pdf$/i.test(d.name) ? d.name : d.name + '.pdf';
   let bp = null; const bytes = () => (bp ??= docBytes(d).then(b => new Uint8Array(b)));
@@ -1619,7 +1612,7 @@ async function init() {
     if (a === 'go-settings') switchTab('settings');
     if (a === 'search') searchSheet(openDoc);
     if (a === 'toggle-sort') { settings.set('sort', settings.get('sort') === 'name' ? 'new' : 'name'); renderRecents(); }
-    if (a === 'toggle-view') { settings.set('recentView', { list: 'flow', flow: 'shelf', shelf: 'list' }[settings.get('recentView')] || 'flow'); haptic(); renderRecents(); }
+    if (a === 'toggle-view') { settings.set('recentView', settings.get('recentView') === 'flow' ? 'list' : 'flow'); haptic(); renderRecents(); }
     if (a === 'toggle-fav') { settings.set('favOnly', !settings.get('favOnly')); haptic(); renderRecents(); }
   });
   await renderRecents();
