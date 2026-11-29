@@ -74,10 +74,8 @@ export function coverFlow(host, items, opt = {}) {
     const pct = d => ((R - d * SP) / (2 * R) * 100).toFixed(3) + '%';
     const kc = steps.map(d => { const l = look(d); return `${pct(d)}{transform:${l.tf};opacity:${l.op.toFixed(3)}}`; }).join('');
     const ks = steps.map(d => `${pct(d)}{opacity:${look(d).sh.toFixed(3)}}`).join('');
-    const kz = steps.map(d => `${pct(d)}{z-index:${look(d).zi}}`).join('');
     const S = `[data-cf="${id}"]`;
-    kfEl.textContent = `@keyframes cfc${id}_${g}{${kc}}@keyframes cfs${id}_${g}{${ks}}@keyframes cfz${id}_${g}{${kz}}
-${S} .cf-slot{animation:cfz${id}_${g} linear both;animation-timeline:--cfv}
+    kfEl.textContent = `@keyframes cfc${id}_${g}{${kc}}@keyframes cfs${id}_${g}{${ks}}
 ${S} .cf-card{animation:cfc${id}_${g} linear both;animation-timeline:--cfv}
 ${S} .cf-sh{animation:cfs${id}_${g} linear both;animation-timeline:--cfv}`;
   };
@@ -125,6 +123,17 @@ ${S} .cf-sh{animation:cfs${id}_${g} linear both;animation-timeline:--cfv}`;
   let hdT = 0;
   const settleHd = () => { clearTimeout(hdT); hdT = setTimeout(loadHd, 160); };
   const posNow = () => sc.scrollLeft / SP;
+  // Stapelreihenfolge per JS bei jedem Bild: Karte näher an der Mitte liegt oben. (Als Scroll-Animation
+  // hinkt z-index in Safari beim Schwung-Scrollen hinterher → Karten „verkeilen“ sich.) Feine Stufen,
+  // bei Gleichstand gewinnt die linke Karte – so gibt es nie zwei gleich hohe Nachbarn.
+  const zs = new Array(n).fill(-1);
+  const order = () => {
+    const p = posNow();
+    for (let i = 0; i < n; i++) {
+      const d = i - p, z = Math.max(1, 1000 - Math.round(Math.abs(d) * 100) * 2 - (d > 0 ? 1 : 0));
+      if (z !== zs[i]) { zs[i] = z; slots[i].style.zIndex = z; }
+    }
+  };
   let raf = 0;
   sc.addEventListener('scroll', () => {
     lastScroll = performance.now();
@@ -133,7 +142,7 @@ ${S} .cf-sh{animation:cfs${id}_${g} linear both;animation-timeline:--cfv}`;
       raf = 0; if (dead) return;
       const f = Math.max(0, Math.min(n - 1, Math.round(posNow())));
       if (f !== focus) { haptic(); setFocus(f); }
-      if (!SDA) placeJS();
+      if (!SDA) placeJS(); else order();
     });
     settleHd();
   }, { passive: true });
@@ -180,17 +189,17 @@ ${S} .cf-sh{animation:cfs${id}_${g} linear both;animation-timeline:--cfv}`;
   dots.addEventListener('click', e => { const k = dotEls.indexOf(e.target); if (k >= 0) goTo(k); });
 
   const ro = new ResizeObserver(() => {
-    const f = Math.max(0, focus); measure(); sc.scrollLeft = f * SP; if (!SDA) placeJS();
+    const f = Math.max(0, focus); measure(); sc.scrollLeft = f * SP; if (!SDA) placeJS(); else order();
   });
   ro.observe(root);
   measure();
   const start = Math.max(0, Math.min(n - 1, opt.start || 0));
-  sc.scrollLeft = start * SP; setFocus(start); if (!SDA) placeJS();
+  sc.scrollLeft = start * SP; setFocus(start); if (!SDA) placeJS(); else order();
   setTimeout(loadHd, 700);                                   // nach dem Auftritt
   // Auftritt: Karten fächern sich aus der Mitte auf
   if (!reduced && n > 1) {
     const from = Math.min(n - 1, start + 1.4);
-    sc.style.scrollSnapType = 'none'; sc.scrollLeft = from * SP; if (!SDA) placeJS();
+    sc.style.scrollSnapType = 'none'; sc.scrollLeft = from * SP; if (!SDA) placeJS(); else order();
     requestAnimationFrame(() => requestAnimationFrame(() => {
       if (dead) return;
       sc.scrollTo({ left: start * SP, behavior: 'smooth' });
