@@ -17,6 +17,7 @@ const locked = new Set();          // Ordner-IDs mit Sperre
 const unlocked = new Set();        // gerade entsperrt
 const relockMode = new Map();      // id → 'leave' | 'app'
 const fails = new Map();           // id → { n, until }
+const parentOf = new Map();        // Ordner-ID → übergeordneter Ordner (Unterordner)
 const listeners = new Set();
 export const onLockChange = fn => listeners.add(fn);
 const notify = () => listeners.forEach(fn => { try { fn(); } catch (e) { console.warn(e); } });
@@ -24,17 +25,27 @@ const notify = () => listeners.forEach(fn => { try { fn(); } catch (e) { console
 // ---------- Zustand ----------
 export async function refreshLocks() {
   const fs = (await db.all('assets')).filter(a => a.kind === 'folder');
-  locked.clear(); relockMode.clear();
-  for (const f of fs) if (f.lock?.hash) { locked.add(f.id); relockMode.set(f.id, f.lock.relock || 'leave'); }
+  locked.clear(); relockMode.clear(); parentOf.clear();
+  for (const f of fs) {
+    if (f.parent) parentOf.set(f.id, f.parent);
+    if (f.lock?.hash) { locked.add(f.id); relockMode.set(f.id, f.lock.relock || 'leave'); }
+  }
   for (const id of [...unlocked]) if (!locked.has(id)) unlocked.delete(id);
 }
 let rT;
 onDbChange(s => { if (s === 'assets') { clearTimeout(rT); rT = setTimeout(() => refreshLocks().then(notify), 120); } });
 
 export const isLockedFolder = id => locked.has(id);
-export const isOpenFolder = id => !locked.has(id) || unlocked.has(id);
-/** Dokument verbergen? (liegt in einem gesperrten, nicht entsperrten Ordner) */
-export const isHidden = d => !!d?.folder && locked.has(d.folder) && !unlocked.has(d.folder);
+/** Ordner + alle übergeordneten (Unterordner erben die Sperre) */
+export function folderChain(id) {
+  const out = [];
+  for (let k = 0; id && k < 32 && !out.includes(id); k++) { out.push(id); id = parentOf.get(id); }
+  return out;
+}
+const shutSelf = id => locked.has(id) && !unlocked.has(id);
+export const isOpenFolder = id => !folderChain(id).some(shutSelf);
+/** Dokument verbergen? (liegt – auch über Unterordner – in einem gesperrten, nicht entsperrten Ordner) */
+export const isHidden = d => !!d?.folder && folderChain(d.folder).some(shutSelf);
 export const visibleDocs = docs => docs.filter(d => !isHidden(d));
 
 /** Ordner verlassen → je nach Einstellung wieder sperren */
