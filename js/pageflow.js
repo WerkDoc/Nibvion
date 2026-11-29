@@ -122,7 +122,8 @@ ${S} .pgf-sh{animation:pgfs${id}_${g} linear both;animation-timeline:--pgfv}`;
 
   const loadHi = () => {
     const list = o.list(), k = cur;
-    for (let d = 0; d <= 2; d++) for (const j of d ? [k - d, k + d] : [k]) {
+    // nur Mitte ± 1: scharfes Rendern kostet Haupt-Thread-Zeit (Wischen soll nicht hängen)
+    for (let d = 0; d <= 1; d++) for (const j of d ? [k - d, k + d] : [k]) {
       const p = list[j]; if (!p) continue;
       const c = cards.get(p.key);
       if (hiCache.has(p.i)) { c && setImg(c, hiCache.get(p.i)); continue; }
@@ -186,7 +187,7 @@ ${S} .pgf-sh{animation:pgfs${id}_${g} linear both;animation-timeline:--pgfv}`;
       if (k !== cur) { cur = k; haptic(); info(); }
       if (!SDA) placeJS(); else order();
     });
-    clearTimeout(settleT); settleT = setTimeout(() => { if (!dead) { centerStrip(); loadHi(); } }, 140);
+    clearTimeout(settleT); settleT = setTimeout(() => { if (!dead) { centerStrip(); loadHi(); } }, 420);
   };
   sc.addEventListener('scroll', onScroll, { passive: true });
 

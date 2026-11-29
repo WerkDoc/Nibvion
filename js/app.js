@@ -29,7 +29,7 @@ import { initLinks, linksSheet } from './links.js';
 import { renameSheet } from './titles.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.71.0';
+export const VERSION = '1.72.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -136,7 +136,7 @@ async function hdCover(d) {
     const w = Math.round(Math.min(innerWidth * 0.46, 240) * Math.min(3, devicePixelRatio || 1));
     const url = await renderThumb(pdf, 1, Math.max(300, w));
     hdCovers.set(key, url);
-    if (hdCovers.size > 24) hdCovers.delete(hdCovers.keys().next().value);
+    if (hdCovers.size > 12) hdCovers.delete(hdCovers.keys().next().value);   // Speicher (iPhone)
     return url;
   } finally { closePdf(pdf); }
 }
