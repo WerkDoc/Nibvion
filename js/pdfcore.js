@@ -319,3 +319,37 @@ export async function normalizeImage(file, max = 2200, filter = null) {
     return { url: isPng ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.86), w: c.width, h: c.height };
   } finally { URL.revokeObjectURL(url); }
 }
+
+// Echte PDF-Markierungen (Highlight-Anmerkungen) auf einer Seite hinzufügen – z. B. aus dem
+// Kernaussagen-Spotlight. groups: [{ text, rects: [{ x, y, w, h }] }] in Seitenpunkten (oben-links).
+// Je Gruppe eine Anmerkung mit QuadPoints + eigenem Erscheinungsbild (Multiply), damit sie in
+// jedem PDF-Programm gleich aussieht und dort als Kommentar weiter bearbeitbar bleibt.
+export async function addHighlights(bytes, pageIdx, groups, info, hex = '#ff8a65', author = 'Nibvion') {
+  const { PDFDocument, PDFString, PDFHexString } = L();
+  const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  const page = doc.getPages()[pageIdx]; if (!page) throw new Error('Seite fehlt');
+  const M = mapper(info), ctx = doc.context, col = hexToRgb(hex), op = 0.45;
+  const f = n => (Math.round(n * 100) / 100).toString();
+  const gs = ctx.obj({ Type: 'ExtGState', BM: 'Multiply', ca: op, CA: op });
+  for (const g of groups) {
+    const quads = [], xs = [], ys = [];
+    let ops = `/GS0 gs ${f(col.red)} ${f(col.green)} ${f(col.blue)} rg\n`;
+    for (const r of g.rects) {
+      const tl = M(r.x, r.y), tr = M(r.x + r.w, r.y), bl = M(r.x, r.y + r.h), br = M(r.x + r.w, r.y + r.h);
+      quads.push(tl.x, tl.y, tr.x, tr.y, bl.x, bl.y, br.x, br.y);
+      for (const p of [tl, tr, bl, br]) { xs.push(p.x); ys.push(p.y); }
+      ops += `${f(tl.x)} ${f(tl.y)} m ${f(tr.x)} ${f(tr.y)} l ${f(br.x)} ${f(br.y)} l ${f(bl.x)} ${f(bl.y)} l h f\n`;
+    }
+    if (!quads.length) continue;
+    const rect = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    const ap = ctx.register(ctx.stream(ops, { Type: 'XObject', Subtype: 'Form', FormType: 1, BBox: rect, Resources: { ExtGState: { GS0: gs } } }));
+    const annot = ctx.obj({
+      Type: 'Annot', Subtype: 'Highlight', Rect: rect, QuadPoints: quads.map(n => Math.round(n * 100) / 100),
+      C: [col.red, col.green, col.blue], CA: op, F: 4, P: page.ref, AP: { N: ap },
+      T: PDFHexString.fromText(author), Contents: PDFHexString.fromText(String(g.text || '').slice(0, 600)),
+      Subj: PDFHexString.fromText('Kernaussage'), M: PDFString.fromDate(new Date()),
+    });
+    page.node.addAnnot(ctx.register(annot));
+  }
+  return doc.save();
+}

@@ -3,7 +3,7 @@ import { aiScan } from './aifx.js';
 import { db, uid } from './db.js';
 import { icon, hydrateIcons } from './icons.js';
 import { sheet, toast, busy, confirmDlg, promptDlg, esc, pickFiles, today, haptic } from './ui.js';
-import { pdfjsLib, IOS, loadPdf, closePdf, pageInfos, flatten, pagesOp, renderThumb, inkPath, normalizeImage, TEXT_ASC, LINE_H, FONT_CSS, pdfFontInfo } from './pdfcore.js';
+import { pdfjsLib, IOS, loadPdf, closePdf, pageInfos, flatten, pagesOp, renderThumb, inkPath, normalizeImage, TEXT_ASC, LINE_H, FONT_CSS, pdfFontInfo, addHighlights } from './pdfcore.js';
 import { makeSymbol } from './sign.js';
 import { signatureSheet, stampSheet, freshStamp } from './assets.js';
 import { analyzeAll, blankReview, duplexOrder } from './pageorder.js';
@@ -2012,6 +2012,7 @@ function moreSheet() {
         <button class="row" data-a="measure"><span class="row-ic c-orange">${icon('ruler')}</span><span class="row-main"><span class="row-title">Messen & Maßstab</span><span class="row-sub">Strecken, Umfang & Flächen · Maßstab ${scaleName(scaleFor(currentPage()))}</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="view"><span class="row-ic c-orange">${icon('pages')}</span><span class="row-main"><span class="row-title">Seitenansicht</span><span class="row-sub">${{ single: 'Einzelseite', flip: 'Buch-Umblättern (3D)' }[settings.get('viewMode')] || 'Endlos-Scrollen'} · umschalten</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="reader"><span class="row-ic c-teal">${icon('book')}</span><span class="row-main"><span class="row-title">Lesemodus</span><span class="row-sub">Fließtext fürs Handy · Schriftgröße & Farben</span></span>${icon('chevronRight')}</button>
+        <button class="row" data-a="spotlight"><span class="row-ic c-orange">${icon('spotlight')}</span><span class="row-main"><span class="row-title">Kernaussagen-Spotlight</span><span class="row-sub">Wichtige Sätze leuchten, Füllsätze verschwimmen · offline</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="lightbox"><span class="row-ic c-amber">${icon('lightbox')}</span><span class="row-main"><span class="row-title">Leuchttisch</span><span class="row-sub">Seiten frei auslegen, vergleichen & neu sammeln</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="explode"><span class="row-ic c-violet">${icon('layers')}</span><span class="row-main"><span class="row-title">3D-Ebenen-Explosion</span><span class="row-sub">Seite in Hintergrund, Bilder, Text, Vektoren & Stempel zerlegen</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="present"><span class="row-ic c-violet">${icon('present')}</span><span class="row-main"><span class="row-title">Präsentieren</span><span class="row-sub">Vollbild mit Laserpointer</span></span>${icon('chevronRight')}</button>
@@ -2038,6 +2039,7 @@ function moreSheet() {
         if (a === 'view') return viewSheet();
         if (a === 'present') return present();
         if (a === 'explode') return explode();
+        if (a === 'spotlight') return spotlight();
         if (a === 'lightbox') return lightboxHere();
         if (a === 'reader') return reader();
         if (a === 'info') return docInfo();
@@ -2181,6 +2183,46 @@ async function explode() {
   finally { E.hidden = false; if (E.open) rerenderVisible(); }
 }
 
+// ======================= Kernaussagen-Spotlight =======================
+// Öffnet über dem Editor (oder dem Lesemodus) – „Übernehmen“ schreibt echte Highlight-Anmerkungen
+// ins PDF (pdf-lib), mit Undo-Schritt über das ganze PDF wie beim Einbrennen der Maße.
+// Gibt das neu geladene pdf.js-Dokument zurück, falls markiert wurde (für den Lesemodus).
+async function spotlight(i = currentPage(), fromReader = false) {
+  if (!E.pdf || !E.doc) return null;
+  E.sel = null; hideSelMenu(); clearTsel();
+  let fresh = null;
+  try {
+    const { spotlightView } = await import('./spotlight.js');
+    if (!fromReader) E.hidden = true;
+    await spotlightView({
+      pdf: E.pdf, pageNo: i + 1, name: E.doc.name.replace(/\.pdf$/i, ''),
+      apply: async (pi, groups) => {
+        const info = E.infos[pi]; if (!info) return false;
+        busy(true, 'Markierungen werden ins PDF geschrieben …');
+        try {
+          await saveNow();
+          const pos = here();
+          const before = { bytes: E.bytes, objects: JSON.stringify(E.objects) };
+          const out = await addHighlights(E.bytes, pi, groups, info);
+          E.bytes = out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
+          await db.put('files', { id: E.doc.id, data: E.bytes });
+          E.doc.size = E.bytes.byteLength; await saveNow();
+          const u = E.undo;
+          await loadDocument(); setMode(E.mode, true);
+          E.undo = u; E.undo.push(before); E.redo = []; updUndoBtns();
+          if (fromReader) restorePos(pos);
+          else { const p = E.pages[pi]; if (p) $('ed-scroll').scrollTop = Math.max(0, p.el.offsetTop - 12); updPageChip(); }
+          updateThumb().then(() => { E.dirtyThumb = false; }).catch(() => {});
+          fresh = E.pdf;
+          return true;
+        } finally { busy(false); }
+      },
+    });
+  } catch (e) { console.error(e); toast('Spotlight konnte nicht geöffnet werden', true); }
+  finally { if (!fromReader) { E.hidden = false; if (E.open) rerenderVisible(); } }
+  return fresh;
+}
+
 // ======================= Präsentieren =======================
 async function present() {
   let pdf = E.pdf, temp = null;
@@ -2218,7 +2260,7 @@ async function docInfo() {
 async function reader() {
   try {
     const { readerMode } = await import('./reader.js');
-    const last = await readerMode({ pdf: E.pdf, start: currentPage(), title: E.doc.name.replace(/\.pdf$/i, '') });
+    const last = await readerMode({ pdf: E.pdf, start: currentPage(), title: E.doc.name.replace(/\.pdf$/i, ''), spotlight: i => spotlight(i, true) });
     if (E.open && last !== currentPage()) { const p = E.pages[last]; if (p) $('ed-scroll').scrollTop = Math.max(0, p.el.offsetTop - 12); updPageChip(); rerenderVisible(); }
   } catch (e) { console.error(e); toast('Lesemodus konnte nicht geöffnet werden', true); }
 }

@@ -195,7 +195,7 @@ export async function analyzeDoc(pdf, onPage, isCancelled) {
 // ---------------------------------------------------------------------------------
 // Ansicht
 // ---------------------------------------------------------------------------------
-export function readerMode({ pdf, title = '', start = 0 }) {
+export function readerMode({ pdf, title = '', start = 0, spotlight = null }) {
   return new Promise(resolve => {
     const S = {
       size: settings.get('rdSize') || 19, lh: settings.get('rdLh') || 1.6,
@@ -208,6 +208,7 @@ export function readerMode({ pdf, title = '', start = 0 }) {
       <div class="rd-top">
         <button class="rd-btn" data-x aria-label="Schließen">${icon('chevronLeft')}</button>
         <div class="rd-title"><b>${esc(title)}</b><small data-pos>Lesemodus</small></div>
+        ${spotlight ? `<button class="rd-btn rd-spl" data-spl aria-label="Kernaussagen-Spotlight">${icon('spotlight')}</button>` : ''}
         <button class="rd-btn rd-aa" data-aa aria-label="Darstellung">Aa</button>
         <div class="rd-prog"><i data-prog></i></div>
       </div>
@@ -246,6 +247,12 @@ export function readerMode({ pdf, title = '', start = 0 }) {
     el.querySelectorAll('[data-pm] button').forEach(b => b.onclick = () => { haptic(); setPaged(b.dataset.v === '1'); });
     $('[data-aa]').onclick = e => { e.stopPropagation(); haptic(); S.panel = !S.panel; apply(); };
     sc.addEventListener('pointerdown', () => { if (S.panel) { S.panel = false; apply(); } });
+    // Kernaussagen-Spotlight für die gerade gelesene Seite; nach dem Markieren das neue PDF übernehmen
+    if (spotlight) $('[data-spl]').onclick = async () => {
+      haptic(); if (S.panel) { S.panel = false; apply(); }
+      const fresh = await spotlight(cur);
+      if (fresh && S.alive) pdf = fresh;
+    };
     apply();
 
     // ---------- Inhalt ----------
