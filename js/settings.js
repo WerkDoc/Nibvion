@@ -14,7 +14,9 @@ const DEFAULTS = {
   sort: 'new',
   scanOcr: true,
   favOnly: false,
-  smartShapes: true,     // Stift: grobe Formen einrasten lassen
+  smartShapes: true,
+  eraserMode: 'precise',  // Radierer: precise (nur berührte Stellen) | object (ganze Striche)
+  eraserSize: 'm',        // s | m | l     // Stift: grobe Formen einrasten lassen
   recentView: 'list',    // Startseite „Zuletzt“: list | flow
   sounds: true,          // App-Töne (z. B. Aktenvernichter)
 };

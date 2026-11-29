@@ -18,6 +18,7 @@ import { geom, labelBox, linesPath, fillPath, dotsPath, MEASURE_COLOR, DEFAULT_S
 import { stampDrop, poof, flipCapture, flipPlay, reducedMotion as noMotion, springKeys } from './fx.js';
 import { recognize, morph, pathLen } from './shapes.js';
 import { createInspector, objLayer } from './inspect.js';
+import { ERASER_SIZES, ERASER_NAMES, cutStroke, imgEraser, crumbs, erasePulse } from './eraser.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const $ = id => document.getElementById(id);
@@ -63,7 +64,7 @@ const MODES = {
   ] },
 };
 const DEFAULT_TOOL = { view: null, edit: 'textedit', comment: 'highlight', draw: 'pen', sign: 'select', measure: 'mline' };
-const OPT_TOOLS = ['pen', 'marker', 'highlight', 'underline', 'strike', 'text', 'whiteout', 'note'];
+const OPT_TOOLS = ['pen', 'marker', 'eraser', 'highlight', 'underline', 'strike', 'text', 'whiteout', 'note'];
 
 const E = {
   open: false, doc: null, bytes: null, pdf: null, infos: [], objects: [], pages: [],
@@ -1016,9 +1017,16 @@ function onDown(e, i) {
     return;
   }
   if (k === 'eraser') {
-    snapshot();
-    const dot = el('circle', { class: 'eraser-dot', cx: x, cy: y, r: 10 / scale() }, svg);
-    begin({ type: 'erase', dot, removed: 0 }); eraseAt(i, x, y); return;
+    snapshot(); hideHover();
+    if (E.sel) { E.sel = null; hideSelMenu(); renderLayer(i); }
+    const dot = el('circle', { class: 'eraser-dot', cx: x, cy: y, r: eraserR() }, svg);
+    const precise = settings.get('eraserMode') !== 'object';
+    // Unterschriften vorab laden – dann kennt der Radierer ihre Pixel schon beim ersten Kontakt
+    const imgs = new Map(precise ? E.objects.filter(o => o.page === i && isSig(o)).map(o => [o.id, imgEraser(o)]) : []);
+    e.preventDefault();
+    begin({ type: 'erase', dot, removed: 0, precise, imgs, last: [x, y], t: performance.now(), cx: e.clientX, cy: e.clientY });
+    eraseSeg(i, [x, y], [x, y], e.clientX, e.clientY);
+    return;
   }
   if (k === 'drag') {
     const d = el('rect', { class: 'draft', x, y, width: 0, height: 0 }, svg);
@@ -1043,7 +1051,8 @@ function onDown(e, i) {
 }
 
 function onMove(e) {
-  if (!G || e.pointerId !== G.pid) return;
+  if (!G) return hoverEraser(e);
+  if (e.pointerId !== G.pid) return;
   const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
   const [x, y] = svgPt(e, G.page);
   const dx = x - G.sx, dy = y - G.sy;
@@ -1058,7 +1067,12 @@ function onMove(e) {
     }
     case 'press': if (Math.hypot(e.clientX - G.cx, e.clientY - G.cy) > 8) { clearTimeout(G.timer); G = null; } break;
     case 'tsel': tselMove(x, y); e.preventDefault(); break;
-    case 'erase': G.dot.setAttribute('cx', x); G.dot.setAttribute('cy', y); eraseAt(G.page, x, y); break;
+    case 'erase': {
+      for (const ev of evs) { const p = svgPt(ev, G.page); eraseSeg(G.page, G.last, p, ev.clientX, ev.clientY); G.last = p; }
+      if (!G.dot.isConnected) E.pages[G.page].svg.appendChild(G.dot);
+      G.dot.setAttribute('cx', x); G.dot.setAttribute('cy', y);
+      e.preventDefault(); break;
+    }
     case 'drag': {
       G.draft.setAttribute('x', Math.min(x, G.sx)); G.draft.setAttribute('y', Math.min(y, G.sy));
       G.draft.setAttribute('width', Math.abs(dx)); G.draft.setAttribute('height', Math.abs(dy));
@@ -1091,7 +1105,7 @@ function onUp(e) {
     case 'ink':
       if (g.obj.points.length < 2 && !g.moved) g.obj.points.push([g.obj.points[0][0] + 0.3, g.obj.points[0][1]]);
       E.dirtyThumb = true; changed([g.page]); break;
-    case 'erase': g.dot.remove(); if (!g.removed) E.undo.pop(); changed([g.page]); break;
+    case 'erase': g.dot.remove(); finishErase(g); break;
     case 'drag': g.draft.remove(); finishDrag(g); break;
     case 'move':
       if (g.snap) { changed([g.page]); placeSelMenu(); }
@@ -1114,7 +1128,7 @@ function cancelGesture() {
   if (g.type === 'shaped') g.anim.then(() => { E.dirtyThumb = true; changed([g.page]); });
   if (g.type === 'ink') { E.objects = E.objects.filter(o => o !== g.obj); E.undo.pop(); renderLayer(g.page); }
   if (g.type === 'drag') g.draft.remove();
-  if (g.type === 'erase') g.dot.remove();
+  if (g.type === 'erase') { g.dot.remove(); const snap = E.undo.pop(); if (g.removed && snap) E.objects = JSON.parse(snap); renderLayer(g.page); }
   if (g.type === 'mdraw') { loupe?.hide(); E.md && (E.md.cur = null); drawDraft(); }
   if (g.type === 'mvert') { loupe?.hide(); g.obj.pts = g.orig; E.undo.pop(); renderLayer(g.page); }
   if (g.type === 'move' && g.snap) { Object.assign(g.obj, g.orig); E.undo.pop(); renderLayer(g.page); }
@@ -1203,14 +1217,106 @@ function transformObj(g, x, y, e) {
   }
   if (g.moved || Math.abs(f - 1) > 0.01 || Math.abs(dDeg) > 0.5) { g.moved = true; showRotTip(e, o.type === 'ink' ? normDeg(dDeg) : (o.rot || 0), f, snap); }
 }
-function eraseAt(i, x, y) {
-  const r = 10 / scale();
-  const before = E.objects.length;
-  E.objects = E.objects.filter(o => !(o.page === i && o.type === 'ink' && inkHit(o, x, y, r + o.width / 2)));
-  if (E.objects.length !== before) {
-    G.removed += before - E.objects.length;
-    const dot = G.dot; renderLayer(i); E.pages[i].svg.appendChild(dot); E.dirtyThumb = true;
+// ---------- Radierer ----------
+// Präzision (Standard): trennt Striche genau unter der Spitze auf, Unterschriften werden pixelgenau radiert.
+// Objekt: löscht ganze Striche bzw. Unterschriften. Krümel + Mikropuls nur, wenn wirklich Tinte weggeht.
+const eraserR = () => (ERASER_SIZES[settings.get('eraserSize')] || ERASER_SIZES.m) / scale();
+const isSig = o => o.type === 'image' && o.kindTag === 'sig';
+function toLocal(o, x, y) {
+  if (o.rot) {
+    const cx = o.x + o.w / 2, cy = o.y + o.h / 2, a = -o.rot * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+    const dx = x - cx, dy = y - cy; x = cx + dx * c - dy * s; y = cy + dx * s + dy * c;
   }
+  return [x - o.x, y - o.y];
+}
+/** Radierer von a nach b (PDF-Einheiten) führen – in kleinen Schritten, damit schnelle Bewegungen keine Lücken lassen */
+function eraseSeg(i, a, b, sx, sy) {
+  const r = eraserR(), d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const n = Math.min(40, Math.max(1, Math.ceil(d / (r * 0.45))));
+  let col = null;
+  for (let k = 1; k <= n; k++) { const c = eraseAt(i, a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n, r); if (c) col = c; }
+  if (!col) return;
+  const t = performance.now(), dt = Math.max(8, t - G.t);
+  const vx = (sx - G.cx) / dt * 1000, vy = (sy - G.cy) / dt * 1000;
+  G.t = t; G.cx = sx; G.cy = sy;
+  crumbs(sx, sy, col, 1 + Math.min(3, Math.round(d * scale() / 7)), vx, vy);
+  erasePulse();
+}
+function eraseAt(i, x, y, r) {
+  const svg = E.pages[i].svg;
+  const gOf = o => svg.querySelector(`.obj[data-id="${o.id}"]`);
+  let col = null;
+  if (!G.precise) {
+    const gone = E.objects.filter(o => o.page === i && (o.type === 'ink' ? inkHit(o, x, y, r + o.width / 2)
+      : isSig(o) && (([lx, ly]) => lx > -r && ly > -r && lx < o.w + r && ly < o.h + r)(toLocal(o, x, y))));
+    if (!gone.length) return null;
+    E.objects = E.objects.filter(o => !gone.includes(o));
+    for (const o of gone) {
+      const g = gOf(o); if (!g) continue;
+      g.removeAttribute('data-id');
+      if (g.animate && !noMotion()) g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease-out' }).onfinish = () => g.remove();
+      else g.remove();
+    }
+    G.removed += gone.length;
+    return gone[0].color || '#3a3d44';
+  }
+  for (let k = 0; k < E.objects.length; k++) {
+    const o = E.objects[k];
+    if (o.page !== i) continue;
+    if (o.type === 'ink') {
+      const pieces = cutStroke(o.points, x, y, r + o.width / 2, 0.15 / scale());
+      if (!pieces) continue;
+      const repl = pieces.map(points => ({ ...o, id: uid(), points }));
+      E.objects.splice(k, 1, ...repl);
+      const old = gOf(o);
+      for (const n of repl) { const g = drawObj(n, svg); if (old) svg.insertBefore(g, old); }
+      old?.remove();
+      k += repl.length - 1;
+      G.removed++; col = o.color;
+    } else if (isSig(o)) {
+      const [lx, ly] = toLocal(o, x, y);
+      let st = G.imgs.get(o.id);
+      if (!st) { if (lx < -r || ly < -r || lx > o.w + r || ly > o.h + r) continue; G.imgs.set(o.id, st = imgEraser(o)); }
+      const c = st.hit(lx, ly, r); if (!c) continue;
+      st.cut(lx, ly, r);
+      // Live-Ansicht: SVG-Maske; beim Loslassen wird die Unterschrift neu berechnet (destination-out)
+      const g = gOf(o), im = g?.querySelector('image');
+      if (im) {
+        let m = g.querySelector('mask');
+        if (!m) {
+          const mid = 'er-' + o.id;
+          m = el('mask', { id: mid, maskUnits: 'userSpaceOnUse', x: o.x - 2, y: o.y - 2, width: o.w + 4, height: o.h + 4 }, g);
+          el('rect', { x: o.x - 2, y: o.y - 2, width: o.w + 4, height: o.h + 4, fill: '#fff' }, m);
+          im.setAttribute('mask', `url(#${mid})`);
+        }
+        el('circle', { cx: o.x + lx, cy: o.y + ly, r, fill: '#000' }, m);
+      }
+      G.removed++; col = c;
+    }
+  }
+  if (col) { svg.appendChild(G.dot); E.dirtyThumb = true; }
+  return col;
+}
+async function finishErase(g) {
+  for (const [id, st] of g.imgs) {
+    if (!st.dirty) continue;
+    const src = await st.bake(), o = byId(id);
+    if (!o || src === undefined) continue;
+    if (src === null) E.objects = E.objects.filter(x => x !== o); else o.src = src;
+  }
+  if (!g.removed) E.undo.pop(); else E.dirtyThumb = true;
+  changed([g.page]);
+}
+// Stift/Maus über der Seite (ohne Berühren): Radierer-Kreis als Vorschau
+let hov = null;
+function hideHover() { hov?.remove(); hov = null; }
+function hoverEraser(e) {
+  if (e.pointerType === 'touch' || kind() !== 'eraser' || !E.pages?.length) return hideHover();
+  const svg = e.target.closest?.('svg.layer'), i = svg ? E.pages.findIndex(p => p.svg === svg) : -1;
+  if (i < 0) return hideHover();
+  const [x, y] = svgPt(e, i);
+  if (!hov || !hov.isConnected || hov.ownerSVGElement !== svg) { hideHover(); hov = el('circle', { class: 'eraser-dot hover' }, svg); }
+  hov.setAttribute('cx', x); hov.setAttribute('cy', y); hov.setAttribute('r', eraserR());
 }
 
 function finishDrag(g) {
@@ -1650,6 +1756,7 @@ const PEN_COLORS = ['#111318', '#1d3fae', '#c62828', '#1f9d57', '#e65100', '#6a3
 const HL_COLORS = ['#ffd60a', '#7ee081', '#6ec6ff', '#ff8fb1', '#ffab5e'];
 function optionsSheet() {
   const t = E.tool;
+  if (t === 'eraser') return eraserSheet();
   const cfg = {
     pen: { title: 'Stift', key: 'penColor', cols: PEN_COLORS, w: 'penWidth', min: 0.5, max: 8, step: 0.5, shapes: true },
     marker: { title: 'Marker', key: 'markerColor', cols: HL_COLORS, w: 'markerWidth', min: 4, max: 30, step: 1, shapes: true },
@@ -1675,6 +1782,32 @@ function optionsSheet() {
       const w = el.querySelector('[data-w]'); if (w) w.oninput = () => { settings.set(cfg.w, +w.value); el.querySelector('[data-wv]').textContent = w.value; };
       el.querySelectorAll('[data-shapes] button').forEach(b => b.onclick = () => { el.querySelectorAll('[data-shapes] button').forEach(x => x.classList.toggle('on', x === b)); settings.set('smartShapes', b.dataset.v === '1'); haptic(); });
       const sz = el.querySelector('[data-sz]'); if (sz) sz.oninput = () => { settings.set('textSize', +sz.value); el.querySelector('[data-wv]').textContent = sz.value; };
+    },
+  });
+}
+function eraserSheet() {
+  const INFO = {
+    precise: 'Radiert nur die Stellen weg, die du berührst – Striche, Marker und Unterschriften werden sauber getrennt.',
+    object: 'Löscht ganze Striche, Marker-Linien und Unterschriften mit einer Berührung.',
+  };
+  const mode = () => settings.get('eraserMode') === 'object' ? 'object' : 'precise';
+  const size = () => ERASER_SIZES[settings.get('eraserSize')] ? settings.get('eraserSize') : 'm';
+  sheet({
+    title: 'Radierer',
+    html: `<div class="lbl" style="margin-top:0">Art</div>
+      <div class="seg er-mode" data-mode><button data-v="precise">Präzisions-Radierer</button><button data-v="object">Objekt-Radierer</button></div>
+      <p class="er-info" data-info></p>
+      <div class="lbl">Größe</div>
+      <div class="er-sizes" data-size>${Object.keys(ERASER_SIZES).map(k => `<button data-v="${k}"><i style="width:${ERASER_SIZES[k] * 2}px;height:${ERASER_SIZES[k] * 2}px"></i><span>${ERASER_NAMES[k]}</span></button>`).join('')}</div>`,
+    onMount(el) {
+      const sync = () => {
+        el.querySelectorAll('[data-mode] button').forEach(b => b.classList.toggle('on', b.dataset.v === mode()));
+        el.querySelectorAll('[data-size] button').forEach(b => b.classList.toggle('on', b.dataset.v === size()));
+        el.querySelector('[data-info]').textContent = INFO[mode()];
+      };
+      el.querySelectorAll('[data-mode] button').forEach(b => b.onclick = () => { settings.set('eraserMode', b.dataset.v); haptic(); sync(); });
+      el.querySelectorAll('[data-size] button').forEach(b => b.onclick = () => { settings.set('eraserSize', b.dataset.v); haptic(); sync(); });
+      sync();
     },
   });
 }
