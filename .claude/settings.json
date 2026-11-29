@@ -1,5 +1,11 @@
 {
   "env": {
     "CLAUDE_CODE_SUBAGENT_MODEL": "haiku"
+  },
+  "permissions": {
+    "deny": [
+      "Read(lib/**)",
+      "Read(**/*.min.js)"
+    ]
   }
 }
