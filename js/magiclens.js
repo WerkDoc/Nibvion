@@ -13,6 +13,12 @@ import { settings } from './settings.js';
 const ZOOM = 1.6;                 // Vergrößerung im Glas
 const MIN_D = 140, MAX_D = 340;   // Linsendurchmesser (CSS-Pixel)
 const DEBOUNCE = 260;             // Pause nach dem Loslassen, bevor gelesen wird (ms)
+const TAP = 6;                    // Bewegung unter 6 px = Tippen (Button), darüber = Leiste ziehen
+const EDGE = 8;                   // Mindestabstand der Modus-Leiste zum Bildschirmrand
+
+// Position der verschobenen Modus-Leiste (Viewport, oben links) – bleibt für die Sitzung erhalten
+let modePos = null;
+try { modePos = JSON.parse(sessionStorage.getItem('nibvion-ml-mode')) || null; } catch {}
 
 /**
  * ctx: {
@@ -57,6 +63,7 @@ export function magicLens(ctx) {
   const mode = document.createElement('div');
   mode.className = 'ml-mode';
   mode.innerHTML = `
+    <span class="mm-grip" aria-hidden="true">⋮⋮</span>
     <div class="mm-seg" role="tablist" aria-label="Modus der Lupe">
       <button data-m="lens" role="tab">${icon('search')}<span>Lupe</span></button>
       <button data-m="rect" role="tab"><i class="mm-rect"></i><span>Rechteck</span></button>
@@ -351,9 +358,23 @@ export function magicLens(ctx) {
   function layout() {
     const h = ctx.host.getBoundingClientRect(), b = ctx.scroller.getBoundingClientRect();
     Object.assign(ov.style, { left: b.left - h.left + 'px', top: b.top - h.top + 'px', width: b.width + 'px', height: b.height + 'px' });
-    mode.style.left = (b.left - h.left + b.width / 2) + 'px';
-    mode.style.top = (b.top - h.top + 10) + 'px';
+    if (modePos) placeMode();
+    else { mode.style.left = (b.left - h.left + b.width / 2) + 'px'; mode.style.top = (b.top - h.top + 10) + 'px'; }
     placeRect();
+  }
+  // Frei verschobene Modus-Leiste: innerhalb des sichtbaren Bildschirms halten
+  function placeMode() {
+    if (!modePos) return;
+    mode.classList.add('moved');
+    const h = ctx.host.getBoundingClientRect(), vv = window.visualViewport;
+    const vx = vv ? vv.offsetLeft : 0, vy = vv ? vv.offsetTop : 0;
+    const vw = vv ? vv.width : innerWidth, vh = vv ? vv.height : innerHeight;
+    const w = mode.offsetWidth, hh = mode.offsetHeight;
+    const x = Math.min(Math.max(vx + EDGE, modePos.x), Math.max(vx + EDGE, vx + vw - w - EDGE));
+    const y = Math.min(Math.max(vy + EDGE, modePos.y), Math.max(vy + EDGE, vy + vh - hh - EDGE));
+    mode.style.left = (x - h.left) + 'px';
+    mode.style.top = (y - h.top) + 'px';
+    return { x, y };
   }
   // Markierung (PDF-Einheiten) → Bildschirmrahmen relativ zur Fläche
   function rectScreen() {
@@ -529,7 +550,49 @@ export function magicLens(ctx) {
   txt.addEventListener('touchmove', e => { if (txtIn.scrollHeight > txtIn.clientHeight + 2) e.stopPropagation(); }, { passive: true });
 
   mode.querySelectorAll('.mm-seg button').forEach(b => b.onclick = () => setMode(b.dataset.m));
-  mode.addEventListener('pointerdown', e => e.stopPropagation());
+  // Modus-Leiste verschieben: Tippen (< 6 px) bleibt ein Button-Klick, mehr Bewegung zieht die Leiste
+  // Bewegung/Loslassen am Fenster abhören (kein Pointer-Capture) – so geht die Geste nicht verloren,
+  // wenn Finger/Maus die Leiste vor der 6-px-Schwelle verlässt, und Klicks landen weiter am Button
+  let mp = null, mDragged = false;
+  const moveMode = e => {
+    if (!mp || e.pointerId !== mp.id) return;
+    const dx = e.clientX - mp.sx, dy = e.clientY - mp.sy;
+    if (!mp.drag) {
+      if (Math.hypot(dx, dy) < TAP) return;
+      mp.drag = true; mode.classList.add('drag');
+    }
+    e.preventDefault();
+    modePos = { x: mp.ox + dx, y: mp.oy + dy };
+    placeMode();
+  };
+  const endMode = e => {
+    if (!mp || e.pointerId !== mp.id) return;
+    removeEventListener('pointermove', moveMode);
+    removeEventListener('pointerup', endMode);
+    removeEventListener('pointercancel', endMode);
+    if (mp.drag) {
+      mDragged = true; mode.classList.remove('drag');
+      const p = placeMode(); if (p) modePos = p;          // geklemmte Position merken
+      try { sessionStorage.setItem('nibvion-ml-mode', JSON.stringify(modePos)); } catch {}
+      setTimeout(() => { mDragged = false; }, 350);       // falls kein Klick folgt
+    }
+    mp = null;
+  };
+  mode.addEventListener('pointerdown', e => {
+    e.stopPropagation();
+    if (e.button > 0 || mp) return;
+    const r = mode.getBoundingClientRect();
+    mp = { id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: r.left, oy: r.top, drag: false };
+    mDragged = false;
+    addEventListener('pointermove', moveMode);
+    addEventListener('pointerup', endMode);
+    addEventListener('pointercancel', endMode);
+  });
+  // Klick direkt nach dem Ziehen schlucken (kein versehentlicher Moduswechsel/Schließen)
+  mode.addEventListener('click', e => { if (mDragged) { mDragged = false; e.stopPropagation(); e.preventDefault(); } }, true);
+  mode.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+  // ✕ blendet im Rechteck-Modus ein → Leiste wird breiter, danach wieder in den Bildschirm holen
+  mode.addEventListener('transitionend', e => { if (e.propertyName === 'width') placeMode(); });
   mode.querySelector('.mm-x').onclick = () => { haptic(); close(); };
   card.querySelector('.mr-x').onclick = () => { haptic(); clearRect(); };
   card.querySelector('.mr-new').onclick = () => { haptic(); clearRect(); };
@@ -573,6 +636,7 @@ export function magicLens(ctx) {
     st.gen++; clearTimeout(deb); clearInterval(tick); cancelAnimationFrame(raf);
     ctx.scroller.removeEventListener('scroll', onScroll);
     removeEventListener('resize', onResize);
+    removeEventListener('pointermove', moveMode); removeEventListener('pointerup', endMode); removeEventListener('pointercancel', endMode);
     el.classList.add('out'); mode.classList.add('out'); ov.classList.add('out');
     setTimeout(() => { el.remove(); mode.remove(); ov.remove(); cv.width = cv.height = 0; }, 220);
     ctx.onClose?.();
