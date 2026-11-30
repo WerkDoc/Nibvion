@@ -20,6 +20,8 @@ import { geom, labelBox, linesPath, fillPath, dotsPath, MEASURE_COLOR, DEFAULT_S
 import { stampDrop, poof, flipCapture, flipPlay, reducedMotion as noMotion, springKeys } from './fx.js';
 import { recognize, morph, pathLen } from './shapes.js';
 import { createInspector, objLayer } from './inspect.js';
+import { createTouchLoupe } from './touchloupe.js';
+import { createBackPill } from './backpill.js';
 import { ERASER_SIZES, ERASER_NAMES, cutStroke, imgEraser, crumbs, erasePulse } from './eraser.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -175,7 +177,11 @@ async function leaveDoc() {
 let switching = null;
 async function switchDoc(id, { mode = null, page = 0 } = {}) {
   if (switching) await switching.catch(() => {});
-  if (E.doc?.id === id) { if (mode && mode !== 'pages' && mode !== E.mode) setMode(mode); if (mode === 'pages') pageManager(); return; }
+  if (E.doc?.id === id) {
+    if (mode && mode !== 'pages' && mode !== E.mode) setMode(mode); if (mode === 'pages') pageManager();
+    if (page > 0 && E.pages[page]) leap(page, () => jumpTo(page));      // z. B. Suchtreffer im offenen PDF
+    return;
+  }
   switching = (async () => {
     const prev = T.list.find(t => t.id === E.doc?.id);
     if (prev) prev.st = tabState();
@@ -286,7 +292,7 @@ async function loadDocument() {
   crumb('Seitenmaße werden gelesen');
   E.infos = await pageInfos(E.pdf);
   crumb('Seiten werden aufgebaut');
-  E.tsel = null; hideTselBar(); E.words = {}; insp?.reset();
+  E.tsel = null; hideTselBar(); E.words = {}; insp?.reset(); pill?.hide(); tloupe?.hide();
   E.text = {}; E.lines = {}; E.ocr = {}; E.needOcr = {}; E.scanFx = {}; E.ocrGen = (E.ocrGen || 0) + 1; ocrQueue = [];
   buildPages();
   crumb('Seiten aufgebaut');
@@ -352,8 +358,15 @@ function jumpTo(page, top) {
   const sc = $('ed-scroll'), info = E.infos[page];
   let y = 0;
   if (top != null && info && !info.rot) y = Math.max(0, (info.view[3] - top) * scale() - 8);
-  sc.scrollTo({ top: Math.max(0, p.el.offsetTop + y - 12), behavior: 'smooth' });
+  sc.scrollTo({ top: Math.max(0, p.el.offsetTop + y - 12), behavior: reduceMotion() ? 'auto' : 'smooth' });
   setTimeout(updPageChip, 450);
+}
+// Sprung mit „Zurück zur Lesestelle“: Position vorher merken, nach dem Sprung ggf. Pille zeigen
+function leap(to, go) {
+  const from = E.pages.length ? here() : null;
+  go();
+  if (from && Math.abs(to - from.page) >= 3) bm?.hideResume();     // nicht zwei Pillen übereinander
+  pill?.jumped(from, to);
 }
 
 function tocSheet() {
@@ -397,7 +410,7 @@ function tocSheet() {
           r.querySelector('[data-tw]')?.addEventListener('click', () => { E.tocOpen.has(n.id) ? E.tocOpen.delete(n.id) : E.tocOpen.add(n.id); haptic(); render(); });
           r.querySelector('[data-go]').onclick = () => {
             if (n.page == null) { if (n.url) window.open(n.url, '_blank', 'noopener'); return; }
-            haptic(); api.close(); jumpTo(n.page, n.top);
+            haptic(); api.close(); leap(n.page, () => jumpTo(n.page, n.top));
           };
         });
       };
@@ -424,7 +437,7 @@ async function closeEditor() {
   $('editor').classList.remove('open'); $('editor').setAttribute('aria-hidden', 'true');
   document.body.classList.remove('in-editor');
   E.sel = null; hideSelMenu(); E.tsel = null; hideTselBar(); insp?.reset(); try { window.speechSynthesis?.cancel(); speaking = false; } catch {}
-  bm.hidePop(); bm.hideResume(); tabs.hide();
+  bm.hidePop(); bm.hideResume(); tabs.hide(); pill?.hide(); tloupe?.hide();
   setTimeout(() => { if (!E.open) { $('ed-pages').innerHTML = ''; closePdf(E.pdf); E.pdf = null; } }, 500);
   E.onClose && E.onClose();
 }
@@ -621,7 +634,7 @@ function currentPage() {
   E.pages.forEach((p, i) => { const r = p.el.getBoundingClientRect(); const d = r.top > mid ? r.top - mid : r.bottom < mid ? mid - r.bottom : 0; if (d < bd) { bd = d; best = i; } });
   return best;
 }
-function updPageChip() { const c = currentPage(); $('page-label').textContent = `${c + 1} / ${E.pages.length}`; scrubberSync(c); updRing(); }
+function updPageChip() { const c = currentPage(); $('page-label').textContent = `${c + 1} / ${E.pages.length}`; scrubberSync(c); updRing(); pill?.track(c); }
 
 // ======================= Modus & Werkzeuge =======================
 function setMode(mode, first) {
@@ -966,6 +979,7 @@ function svgPt(e, i) {
 
 function onDown(e, i) {
   if (e.pointerType === 'mouse' && e.button !== 0) return;
+  lastPT = e.pointerType;
   activePointers.add(e.pointerId);
   if (activePointers.size > 1) { cancelGesture(); return; }
   const k = kind();
@@ -1098,12 +1112,13 @@ function onMove(e) {
     }
     case 'transform': transformObj(G, x, y, e); renderLayer(G.page); hideSelMenu(); break;
   }
+  touchLoupe(e);
 }
 
 function onUp(e) {
   activePointers.delete(e.pointerId);
   if (!G || e.pointerId !== G.pid) return;
-  const g = G; G = null;
+  const g = G; G = null; tloupe?.hide();
   clearTimeout(g.hold?.timer);
   switch (g.type) {
     case 'shaped': g.anim.then(() => { E.dirtyThumb = true; changed([g.page]); }); break;
@@ -1128,6 +1143,7 @@ function onUp(e) {
   }
 }
 function cancelGesture() {
+  tloupe?.hide();
   if (!G) return;
   const g = G; G = null;
   clearTimeout(g.hold?.timer);
@@ -1140,6 +1156,51 @@ function cancelGesture() {
   if (g.type === 'move') hideGuides(g.page);
   if (g.type === 'move' && g.snap) { Object.assign(g.obj, g.orig); E.undo.pop(); renderLayer(g.page); }
   if (g.type === 'transform') { hideRotTip(); Object.assign(g.obj, g.orig); E.undo.pop(); renderLayer(g.page); placeSelMenu(); }
+}
+
+// ---------- Präzisionslupe über dem Daumen (nur Touch; js/touchloupe.js) ----------
+// Markieren, Zeichnen, Radieren, Rahmen aufziehen und Objekte verschieben/anpassen. Messen hat eine eigene Lupe.
+const LOUPE_G = new Set(['tsel', 'ink', 'shaped', 'erase', 'drag', 'move', 'resize', 'transform']);
+let tloupe = null, lastPT = '', loupeBg = '';
+function touchLoupe(e) {
+  if (e.pointerType !== 'touch' || !G || !LOUPE_G.has(G.type) || !G.moved) return;
+  tloupe ??= createTouchLoupe({ frame: loupeFrame });
+  if (!tloupe.on) loupeBg = getComputedStyle($('ed-scroll')).backgroundColor;
+  if (G.type !== 'ink') tloupe.invalidate();          // Annotationen geändert → Ausschnitt neu rastern
+  tloupe.track(e.clientX, e.clientY);
+}
+function loupeFrame() {
+  const g = G; if (!g || !E.pages[g.page]) return null;
+  const i = g.page, pages = [];
+  let rect = null;
+  for (const j of [i - 1, i, i + 1]) {
+    const p = E.pages[j]; if (!p) continue;
+    const r = p.el.getBoundingClientRect(); if (j === i) rect = r;
+    pages.push({ rect: r, canvas: p.canvas });
+  }
+  const info = E.infos[i], s = rect.width / info.w;                     // CSS-Pixel je PDF-Einheit
+  const ed = $('editor').classList, hidden = new Set([ed.contains('hide-comment') && 'comment', ed.contains('hide-stamp') && 'stamp'].filter(Boolean));
+  return {
+    bg: loupeBg, pages,
+    layer: { svg: E.pages[i].svg, rect, w: info.w, skip: g.type === 'ink' ? g.obj.id : null, hidden },
+    live(c, map, k) {
+      if (g.type === 'ink') {                                           // laufender Strich – exakt und ohne Verzögerung
+        const o = g.obj, P = o.points; if (!P.length) return;
+        c.strokeStyle = o.color; c.globalAlpha = o.opacity ?? 1; c.lineWidth = Math.max(1, o.width * s * k);
+        c.lineCap = c.lineJoin = 'round';
+        if ((o.opacity ?? 1) < 1) c.globalCompositeOperation = 'multiply';
+        c.beginPath();
+        P.forEach(([x, y], n) => { const [a, b] = map(rect.left + x * s, rect.top + y * s); n ? c.lineTo(a, b) : c.moveTo(a, b); });
+        if (P.length === 1) c.lineTo(...map(rect.left + P[0][0] * s + 0.01, rect.top + P[0][1] * s));
+        c.stroke();
+      } else if (g.type === 'erase') {
+        const [a, b] = map(rect.left + g.last[0] * s, rect.top + g.last[1] * s), r = eraserR() * s * k;
+        c.beginPath(); c.arc(a, b, r, 0, Math.PI * 2);
+        c.fillStyle = 'rgba(255,255,255,.22)'; c.fill();
+        c.lineWidth = 1.4 * k / 2.2; c.strokeStyle = 'rgba(40,42,48,.6)'; c.stroke();
+      }
+    },
+  };
 }
 
 // ---------- Smart Shapes: Finger am Ende ~400 ms ruhig halten → Form erkennen und einrasten ----------
@@ -1163,7 +1224,8 @@ function smartShape(g) {
   g.type = 'shaped';
   haptic();
   const paths = [...g.paths];
-  g.anim = morph(from, shape, pts => { const d = inkPath(pts, true); paths.forEach(p => p.setAttribute('d', d)); }, { reduced: reduceMotion() });
+  g.anim = morph(from, shape, pts => { const d = inkPath(pts, true); paths.forEach(p => p.setAttribute('d', d)); if (G === g) tloupe?.refresh(); }, { reduced: reduceMotion() });
+  tloupe?.refresh();
   hint(`${shape.label} erkannt`);
   updUndoBtns();
 }
@@ -1180,7 +1242,7 @@ function inkHit(o, x, y, r) {
 }
 window.addEventListener('pointermove', onMove, { passive: false });
 window.addEventListener('pointerup', onUp);
-window.addEventListener('pointercancel', e => { activePointers.delete(e.pointerId); if (G && G.pid === e.pointerId) { if (G.type === 'tap') G = null; else if (G.type === 'press') { clearTimeout(G.timer); G = null; } else onUp(e); } });
+window.addEventListener('pointercancel', e => { activePointers.delete(e.pointerId); if (G && G.pid === e.pointerId) { tloupe?.hide(); if (G.type === 'tap') G = null; else if (G.type === 'press') { clearTimeout(G.timer); G = null; } else onUp(e); } });
 
 function moveObj(o, orig, dx, dy) {
   if (o.type === 'ink') o.points = orig.points.map(([x, y]) => [x + dx, y + dy]);
@@ -1616,6 +1678,7 @@ function tselStart(i, x, y) {
     if (E.tsel && E.tsel.page !== i) clearTsel();
     E.tsel = { page: i, a: w.k, b: w.k };
     G.type = 'tsel'; G.anchor = w.k; hideTselBar(); haptic(); renderLayer(i);
+    if (lastPT === 'touch') { G.moved = true; touchLoupe({ pointerType: 'touch', clientX: G.cx, clientY: G.cy }); }
   };
   loadText(i).then(() => { G && G.type === 'press' && (G.timer = setTimeout(go, Math.max(0, TS_PRESS - (performance.now() - G.t0)))); });
 }
@@ -2244,7 +2307,7 @@ function measureList() {
         el2.querySelector('[data-clear]').disabled = el2.querySelector('[data-bake]').disabled = !l.length;
         el2.querySelectorAll('[data-id]').forEach(r => {
           const o = byId(r.dataset.id);
-          r.querySelector('[data-go]').onclick = () => { api.close(); jumpTo(o.page); setTimeout(() => { select(o.id); placeSelMenu(); }, 480); };
+          r.querySelector('[data-go]').onclick = () => { api.close(); leap(o.page, () => jumpTo(o.page)); setTimeout(() => { select(o.id); placeSelMenu(); }, 480); };
           r.querySelector('[data-del]').onclick = () => { snapshot(); E.objects = E.objects.filter(x => x !== o); if (E.sel === o.id) { E.sel = null; hideSelMenu(); } E.dirtyThumb = true; changed([o.page]); haptic(); render(); };
         });
       };
@@ -2862,14 +2925,15 @@ async function pageManager() {
 
 // ======================= Verkabelung =======================
 let insp = null;
-let bm = null, tabs = null;
+let bm = null, tabs = null, pill = null;
 export function initEditor() {
   $('page-chip').insertAdjacentHTML('afterbegin', ringHtml());
   hydrateIcons($('editor'));
   bm = initBookmark({
     root: $('editor'), count: () => E.pages.length, here, mark: () => E.doc?.bookmark || null,
-    setMark: saveMark, jump: jumpMark, onChange: updRing,
+    setMark: saveMark, jump: m => leap(m.page, () => jumpMark(m)), onChange: updRing,
   });
+  pill = createBackPill({ root: $('editor'), icon, haptic, back: m => { bm.hideResume(); jumpMark(m); } });
   tabs = initTabs({
     root: $('editor'), list: () => T.list, current: () => E.doc?.id,
     open: id => switchDoc(id), close: closeTab, add: () => docPicker ? docPicker() : toast('Nicht verfügbar'),
@@ -2887,14 +2951,15 @@ export function initEditor() {
     loadText: async i => { await loadText(i); return textItems(i); },
     objects: () => E.objects, bbox: rbbox,
     rerender: i => { const p = E.pages[i]; if (p) { p.force = true; renderPage(i); } },   // renderPage prüft selbst, ob die Seite sichtbar ist
-    renderLayer, jump: i => jumpTo(i),
+    renderLayer, jump: i => leap(i, () => jumpTo(i)),
     svgToScreen: (i, x, y) => new DOMPoint(x, y).matrixTransform(E.pages[i].svg.getScreenCTM()),
   });
   const sc = $('ed-scroll');
+  let scrubFrom = null;     // Lesestelle vor dem Ziehen/Tippen in der Seiten-Übersicht
   initScrubber($('editor'), {
     pdf: () => E.pdf, count: () => E.pages.length, current: currentPage,
-    jump: i => { const p = E.pages[i]; if (p) sc.scrollTop = Math.max(0, p.el.offsetTop - 12); $('page-label').textContent = `${i + 1} / ${E.pages.length}`; },
-    done: () => { rerenderVisible(); updPageChip(); },
+    jump: i => { scrubFrom ??= here(); const p = E.pages[i]; if (p) sc.scrollTop = Math.max(0, p.el.offsetTop - 12); $('page-label').textContent = `${i + 1} / ${E.pages.length}`; },
+    done: i => { rerenderVisible(); updPageChip(); if (scrubFrom) pill.jumped(scrubFrom, i); scrubFrom = null; },
   });
   depth = scrollDepth(sc);   // Papier-Tiefenschatten beim schnellen Wischen
   sc.addEventListener('scroll', () => { updPageChip(); if (E.sel) placeSelMenu(); if (E.tsel && tbar?.classList.contains('show')) placeTselBar(); insp?.reposition(); }, { passive: true });
