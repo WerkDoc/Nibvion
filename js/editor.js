@@ -2152,6 +2152,7 @@ function moreSheet() {
         <button class="row" data-a="spotlight"><span class="row-ic c-orange">${icon('spotlight')}</span><span class="row-main"><span class="row-title">Kernaussagen-Spotlight</span><span class="row-sub">Wichtige Sätze leuchten, Füllsätze verschwimmen · offline</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="lightbox"><span class="row-ic c-amber">${icon('lightbox')}</span><span class="row-main"><span class="row-title">Leuchttisch</span><span class="row-sub">Seiten frei auslegen, vergleichen & neu sammeln</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="explode"><span class="row-ic c-violet">${icon('layers')}</span><span class="row-main"><span class="row-title">3D-Ebenen-Explosion</span><span class="row-sub">Seite in Hintergrund, Bilder, Text, Vektoren & Stempel zerlegen</span></span>${icon('chevronRight')}</button>
+        <button class="row" data-a="fold3d"><span class="row-ic c-orange">${icon('foldSheet')}</span><span class="row-main"><span class="row-title">3D-Falt-Simulator</span><span class="row-sub">Flyer & Klappkarten in 3D falten · S. 1 außen, S. 2 innen</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="present"><span class="row-ic c-violet">${icon('present')}</span><span class="row-main"><span class="row-title">Präsentieren</span><span class="row-sub">Vollbild mit Laserpointer</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="info"><span class="row-ic c-blue">${icon('gauge')}</span><span class="row-main"><span class="row-title">Dokument-Info & Qualitäts-Check</span><span class="row-sub">Format, Schriften, Bildauflösung, Formularfelder</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="fix"><span class="row-ic c-red">${icon('lock')}</span><span class="row-main"><span class="row-title">Als schreibgeschütztes PDF fixieren</span><span class="row-sub">Flatten: Felder, Stempel, Unterschriften fest einbrennen</span></span>${icon('chevronRight')}</button>
@@ -2176,6 +2177,7 @@ function moreSheet() {
         if (a === 'view') return viewSheet();
         if (a === 'present') return present();
         if (a === 'explode') return explode();
+        if (a === 'fold3d') return fold3d();
         if (a === 'spotlight') return spotlight();
         if (a === 'lightbox') return lightboxHere();
         if (a === 'reader') return reader();
@@ -2318,6 +2320,20 @@ async function explode() {
     });
   } catch (e) { console.error(e); toast('3D-Ansicht konnte nicht geöffnet werden', true); }
   finally { E.hidden = false; if (E.open) rerenderVisible(); }
+}
+
+// ======================= 3D-Falt-Simulator =======================
+async function fold3d() {
+  if (!E.pdf || !E.doc) return;
+  E.sel = null; hideSelMenu(); clearTsel();
+  let pdf = E.pdf, temp = null;
+  try {
+    if (E.objects.length) { busy(true, 'Falt-Vorschau wird vorbereitet …'); temp = pdf = await loadPdf(await exportBytes()); busy(false); }
+    const { foldView } = await import('./fold3d.js');
+    E.hidden = true;
+    await foldView({ pdf, name: E.doc.name.replace(/\.pdf$/i, '') });
+  } catch (e) { console.error(e); busy(false); toast('Falt-Simulator konnte nicht geöffnet werden', true); }
+  finally { E.hidden = false; if (E.open) rerenderVisible(); if (temp) setTimeout(() => closePdf(temp), 600); }
 }
 
 // ======================= Kernaussagen-Spotlight =======================

@@ -2647,3 +2647,58 @@ canvas.crumbs { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index:
 .er-sizes button i { flex: none; border-radius: 50%; background: rgba(255,255,255,.22); border: 1.5px solid var(--text3); margin: auto 0; }
 .er-sizes button.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 .er-sizes button.on i { border-color: var(--accent); background: rgba(255,106,91,.18); }
+
+/* ================= 3D-Falt-Simulator ================= */
+.fold { position: fixed; inset: 0; z-index: 140; display: flex; flex-direction: column; color: #fff; background: radial-gradient(120% 80% at 50% 35%, #3a3f4b 0%, #1d2027 55%, #121418 100%); opacity: 0; transition: opacity .28s var(--ease); touch-action: none; -webkit-user-select: none; user-select: none; }
+.fold.show { opacity: 1; }
+.fold-top { display: flex; align-items: center; gap: 12px; padding: calc(var(--safe-top) + 10px) 16px 6px; }
+.fold-stage { position: relative; flex: 1; min-height: 0; perspective: 1600px; perspective-origin: 50% 42%; overflow: hidden; cursor: grab; touch-action: none; }
+.fold-stage:active { cursor: grabbing; }
+.fold-cam, .fold-sheet { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-style: preserve-3d; -webkit-transform-style: preserve-3d; will-change: transform; }
+.fold-sheet { left: 0; top: 0; }
+.fold-pn { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform-style: preserve-3d; -webkit-transform-style: preserve-3d; will-change: transform; }
+.fold-f { position: absolute; inset: 0; overflow: hidden; background-color: #fff; background-repeat: no-repeat; backface-visibility: hidden; -webkit-backface-visibility: hidden; opacity: 0; transition: opacity .35s var(--ease); }
+.fold.ready .fold-f { opacity: 1; }
+.fold-f.back { transform: rotateY(180deg); }
+.fold.v .fold-f.back { transform: rotateX(180deg); }
+.fold-f.blank { background-color: #f7f6f2; background-image: none !important; }
+.fold-f::after { content: ''; position: absolute; inset: 0; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.14); pointer-events: none; }
+.fold-sh, .fold-cr { position: absolute; inset: 0; pointer-events: none; opacity: 0; will-change: opacity; }
+.fold-sh { background: #0b0d12; }
+.fold-cr { width: 34%; }
+.fold-cr.a { left: 0; right: auto; background: linear-gradient(90deg, rgba(8,10,14,.95), rgba(8,10,14,.35) 30%, transparent); }
+.fold-cr.b { left: auto; right: 0; background: linear-gradient(270deg, rgba(8,10,14,.95), rgba(8,10,14,.35) 30%, transparent); }
+.fold.v .fold-cr { width: auto; height: 34%; }
+.fold.v .fold-cr.a { left: 0; right: 0; top: 0; bottom: auto; background: linear-gradient(180deg, rgba(8,10,14,.95), rgba(8,10,14,.35) 30%, transparent); }
+.fold.v .fold-cr.b { left: 0; right: 0; top: auto; bottom: 0; background: linear-gradient(0deg, rgba(8,10,14,.95), rgba(8,10,14,.35) 30%, transparent); }
+.fold-floor { position: absolute; left: 50%; bottom: 7%; width: 74%; height: 46px; border-radius: 50%; background: radial-gradient(closest-side, rgba(0,0,0,.62), rgba(0,0,0,.22) 60%, transparent); opacity: .35; pointer-events: none; will-change: transform, opacity; }
+.fold-hint { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); padding: 6px 12px; border-radius: 14px; background: rgba(0,0,0,.35); font-size: 12px; font-weight: 600; color: rgba(255,255,255,.7); white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .4s; }
+.fold.ready .fold-hint { opacity: 1; }
+.fold.touched .fold-hint { opacity: 0; }
+.fold-panel { flex: none; margin: 0 10px calc(var(--safe-bottom) + 10px); padding: 10px 12px 12px; border-radius: 22px; background: rgba(255,255,255,.07); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.12); transform: translateY(30px); opacity: 0; transition: transform .45s var(--spring), opacity .3s; touch-action: pan-x; }
+.fold.show .fold-panel { transform: none; opacity: 1; }
+.fold-types { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.fold-types::-webkit-scrollbar { display: none; }
+.fold-types button { flex: 1 0 84px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 6px 7px; border-radius: 14px; background: rgba(255,255,255,.06); color: rgba(255,255,255,.55); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); transition: background .2s, color .2s, box-shadow .2s, transform .18s var(--spring); }
+.fold-types button b { font-size: 12px; font-weight: 700; }
+.fold-types button small { font-size: 9.5px; font-weight: 600; opacity: .75; white-space: nowrap; }
+.fold-ti .ico { width: 22px; height: 22px; }
+.fold-types button.on { background: linear-gradient(135deg, rgba(255,122,92,.28), rgba(255,170,51,.18)); color: #fff; box-shadow: inset 0 0 0 1px rgba(255,138,61,.75); }
+.fold-types button.on .fold-ti { color: #ff9a5c; }
+.fold-types button:active { transform: scale(.94); }
+.fold-orient { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 9px; font-size: 13px; color: rgba(255,255,255,.7); }
+.fold-orient[hidden] { display: none; }
+.fold-orient .seg { background: rgba(255,255,255,.08); }
+.fold-orient .seg button { color: rgba(255,255,255,.6); }
+.fold-orient .seg button.on { background: rgba(255,255,255,.18); color: #fff; }
+.fold-sl { display: grid; grid-template-columns: auto 1fr auto 44px; align-items: center; gap: 8px; margin-top: 8px; font-size: 11.5px; font-weight: 600; color: rgba(255,255,255,.55); }
+.fold-sl input { width: 100%; height: 32px; accent-color: #ff8a3d; }
+.fold-sl b { text-align: right; font-size: 13px; color: #fff; font-variant-numeric: tabular-nums; }
+.fold-btns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; }
+.fold-btns button { display: flex; align-items: center; justify-content: center; gap: 6px; height: 40px; border-radius: 12px; background: rgba(255,255,255,.09); font-size: 13px; font-weight: 600; transition: transform .18s var(--spring), background .2s; }
+.fold-btns button .ico { width: 18px; height: 18px; color: #ff9a5c; }
+.fold-btns button:active { transform: scale(.94); background: rgba(255,255,255,.16); }
+@media (max-width: 360px) { .fold-btns button span { font-size: 12px; } }
+@media (prefers-reduced-motion: reduce) {
+  .fold, .fold-panel, .fold-f, .fold-hint, .fold-types button, .fold-btns button { transition: none !important; }
+}
