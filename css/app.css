@@ -217,6 +217,13 @@ svg.layer .titem { fill: rgba(64,150,255,.04); stroke: #4096ff; stroke-width: .6
 svg.layer .titem:active { fill: rgba(64,150,255,.18); }
 svg.layer .selbox { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; pointer-events: none; animation: dash 1s linear infinite; }
 @keyframes dash { to { stroke-dashoffset: -18; } }
+/* Präzision beim Verschieben: Smart Guides & Unterschriften-Linien-Magnet */
+.page svg.guides { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 3; }
+svg.guides .guide { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; opacity: 0; transition: opacity .16s var(--ease); filter: drop-shadow(0 0 2px rgba(255,106,91,.75)); }
+svg.guides .sigline { stroke: var(--accent); stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke; opacity: 0; transition: opacity .2s var(--ease); filter: drop-shadow(0 0 4px rgba(255,125,87,.9)); }
+svg.guides .on { opacity: 1; }
+svg.guides .sigline.on { opacity: .55; }
+@media (prefers-reduced-motion: reduce) { svg.guides .guide, svg.guides .sigline { transition: none; } }
 svg.layer .handle { fill: #fff; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; touch-action: none; }
 svg.layer .draft { fill: rgba(255,106,91,.12); stroke: var(--accent); stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; pointer-events: none; }
 svg.layer .eraser-dot { fill: rgba(255,255,255,.22); stroke: rgba(40,42,48,.55); stroke-width: 1.2; vector-effect: non-scaling-stroke; pointer-events: none; filter: drop-shadow(0 0 1.5px rgba(255,255,255,.9)); }

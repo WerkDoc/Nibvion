@@ -287,7 +287,7 @@ async function loadDocument() {
   E.infos = await pageInfos(E.pdf);
   crumb('Seiten werden aufgebaut');
   E.tsel = null; hideTselBar(); E.words = {}; insp?.reset();
-  E.text = {}; E.ocr = {}; E.needOcr = {}; E.scanFx = {}; E.ocrGen = (E.ocrGen || 0) + 1; ocrQueue = [];
+  E.text = {}; E.lines = {}; E.ocr = {}; E.needOcr = {}; E.scanFx = {}; E.ocrGen = (E.ocrGen || 0) + 1; ocrQueue = [];
   buildPages();
   crumb('Seiten aufgebaut');
   scrubberReset(E.pdf);
@@ -1042,7 +1042,8 @@ function onDown(e, i) {
     if (o) {
       const wasSel = E.sel === o.id;
       select(o.id);
-      return begin({ type: 'move', obj: o, orig: JSON.parse(JSON.stringify(o)), wasSel, snap: false });
+      // Fangziele & Bezugskante einmalig beim Greifen berechnen – nicht bei jedem pointermove
+      return begin({ type: 'move', obj: o, orig: JSON.parse(JSON.stringify(o)), wasSel, snap: false, T: guideTargets(i, o.id), b0: rbbox(o), base: baseOff(o), kx: null, ky: null });
     }
   }
   if (k === 'textedit' && target.dataset?.key) {
@@ -1084,7 +1085,8 @@ function onMove(e) {
     case 'move': {
       if (!G.moved) return;
       if (!G.snap) { E.undo.push(JSON.stringify(E.objects.map(o => o.id === G.obj.id ? G.orig : o))); E.redo = []; G.snap = true; hideSelMenu(); }
-      moveObj(G.obj, G.orig, dx, dy); renderLayer(G.page); break;
+      const s = precisionSnap(G, dx, dy);
+      moveObj(G.obj, G.orig, s.dx, s.dy); renderLayer(G.page); drawGuides(G.page, s); break;
     }
     case 'resize': resizeObj(G.obj, G.orig, G.b, x, y); renderLayer(G.page); hideSelMenu(); break;
     case 'mdraw': mMove(e, x, y); break;
@@ -1111,6 +1113,7 @@ function onUp(e) {
     case 'erase': g.dot.remove(); finishErase(g); break;
     case 'drag': g.draft.remove(); finishDrag(g); break;
     case 'move':
+      hideGuides(g.page);
       if (g.snap) { changed([g.page]); placeSelMenu(); }
       else if (g.wasSel && g.obj.type === 'text') openTextEditor(g.obj, false);
       else placeSelMenu();
@@ -1134,6 +1137,7 @@ function cancelGesture() {
   if (g.type === 'erase') { g.dot.remove(); const snap = E.undo.pop(); if (g.removed && snap) E.objects = JSON.parse(snap); renderLayer(g.page); }
   if (g.type === 'mdraw') { loupe?.hide(); E.md && (E.md.cur = null); drawDraft(); }
   if (g.type === 'mvert') { loupe?.hide(); g.obj.pts = g.orig; E.undo.pop(); renderLayer(g.page); }
+  if (g.type === 'move') hideGuides(g.page);
   if (g.type === 'move' && g.snap) { Object.assign(g.obj, g.orig); E.undo.pop(); renderLayer(g.page); }
   if (g.type === 'transform') { hideRotTip(); Object.assign(g.obj, g.orig); E.undo.pop(); renderLayer(g.page); placeSelMenu(); }
 }
@@ -1183,6 +1187,183 @@ function moveObj(o, orig, dx, dy) {
   else if (o.type === 'measure') o.pts = orig.pts.map(([x, y]) => [x + dx, y + dy]);
   else { o.x = orig.x + dx; o.y = orig.y + dy; }
 }
+// ======================= Präzision beim Verschieben =======================
+// 1) Smart Guides: Kanten & Mitte des gezogenen Elements rasten an Seitenmitte, Seitenrändern,
+//    inneren Druckrändern und an Kanten/Mittelachsen der anderen Elemente der Seite ein.
+// 2) Linien-Magnet: Unterschriften, Datum und Texte setzen sich auf Unterschriften-Linien
+//    (Vektor-Linien und „____“ aus dem PDF), die pro Seite einmal erkannt und gemerkt werden.
+const SNAP_PX = 7;          // Fang-Radius in Bildschirm-Pixeln (wird durch den Zoom geteilt)
+const SNAP_HOLD = 1.5;      // eingerastet: etwas größerer Radius, damit es nicht flackert
+const PRINT_MARGIN = 56.69; // innerer Druckrand 20 mm
+const LINE_GAP = 2.5;       // Unterkante sitzt so viele pt über der Linie
+function guideTargets(i, skip) {
+  const { w: W, h: H } = E.infos[i] || { w: 0, h: 0 };
+  const xs = [{ v: W / 2, k: 'pc' }, { v: 0, k: 'p0' }, { v: W, k: 'p1' }, { v: PRINT_MARGIN, k: 'm0' }, { v: W - PRINT_MARGIN, k: 'm1' }];
+  const ys = [{ v: H / 2, k: 'pc' }, { v: 0, k: 'p0' }, { v: H, k: 'p1' }, { v: PRINT_MARGIN, k: 'm0' }, { v: H - PRINT_MARGIN, k: 'm1' }];
+  E.objects.forEach(o => {
+    if (o.page !== i || o.id === skip) return;
+    const b = rbbox(o);
+    xs.push({ v: b.x, k: o.id + 'a' }, { v: b.x + b.w / 2, k: o.id + 'c' }, { v: b.x + b.w, k: o.id + 'b' });
+    ys.push({ v: b.y, k: o.id + 'a' }, { v: b.y + b.h / 2, k: o.id + 'c' }, { v: b.y + b.h, k: o.id + 'b' });
+  });
+  return { xs, ys };
+}
+// Abstand von der Oberkante zur „Unterkante“, die auf einer Linie sitzen soll (0 = kein Linien-Magnet)
+function baseOff(o) {
+  if (!o || Math.abs(o.rot || 0) > 1) return 0;
+  if (isSig(o)) return o.h;
+  if (o.type === 'text' && !o.cover && !o.bg) return o.size * (TEXT_ASC + (String(o.text).split('\n').length - 1) * LINE_H);
+  return 0;
+}
+function snapAxis(edges, targets, prev, R) {
+  let best = null;
+  edges.forEach((e, n) => targets.forEach(t => {
+    const d = t.v - e, k = t.k + ':' + n, lim = k === prev ? R * SNAP_HOLD : R;
+    if (Math.abs(d) <= lim && (!best || Math.abs(d) < Math.abs(best.d))) best = { d, k, v: t.v };
+  }));
+  return best;
+}
+function precisionSnap(g, dx, dy) {
+  const R = SNAP_PX / scale(), b = g.b0, x0 = b.x + dx, y0 = b.y + dy;
+  const s = { dx, dy, gx: null, gy: null, line: null };
+  // Unterschriften-Linie hat Vorrang vor waagerechten Hilfslinien
+  const lines = g.base && Array.isArray(E.lines[g.page]) ? E.lines[g.page] : null;
+  if (lines) {
+    const cx = x0 + b.w / 2, bot = y0 + g.base;
+    let best = null;
+    for (const L of lines) {
+      if (cx < L.x0 - R || cx > L.x1 + R) continue;                 // horizontal innerhalb der Linie
+      const d = L.y - LINE_GAP - bot, lim = R * (g.ky === L.k ? 2.2 : 1.6);
+      if (Math.abs(d) <= lim && (!best || Math.abs(d) < Math.abs(best.d))) best = { d, L };
+    }
+    if (best) { s.dy += best.d; s.line = best.L; }
+  }
+  s.gx = snapAxis([x0, x0 + b.w / 2, x0 + b.w], g.T.xs, g.kx, R);
+  if (s.gx) s.dx += s.gx.d;
+  if (!s.line) { s.gy = snapAxis([y0, y0 + b.h / 2, y0 + b.h], g.T.ys, g.ky, R); if (s.gy) s.dy += s.gy.d; }
+  // Haptik genau einmal im Einrast-Moment – nicht beim Entlanggleiten
+  const kx = s.gx?.k || null, ky = s.line ? s.line.k : s.gy?.k || null;
+  if ((kx && kx !== g.kx) || (ky && ky !== g.ky)) haptic();
+  g.kx = kx; g.ky = ky;
+  return s;
+}
+function guideLayer(i) {
+  const p = E.pages[i]; if (!p) return null;
+  if (p.guides?.isConnected) return p.guides;
+  const info = E.infos[i], g = document.createElementNS(NS, 'svg');
+  g.setAttribute('class', 'guides'); g.setAttribute('viewBox', `0 0 ${info.w} ${info.h}`);
+  g.gx = el('line', { class: 'guide' }, g); g.gy = el('line', { class: 'guide' }, g); g.sl = el('line', { class: 'sigline' }, g);
+  p.el.appendChild(g);
+  return (p.guides = g);
+}
+function drawGuides(i, s) {
+  const g = guideLayer(i); if (!g) return;
+  const { w: W, h: H } = E.infos[i];
+  const set = (ln, on, a) => { ln.classList.toggle('on', !!on); if (on) for (const k in a) ln.setAttribute(k, a[k]); };
+  set(g.gx, s.gx, s.gx && { x1: s.gx.v, y1: 0, x2: s.gx.v, y2: H });
+  set(g.gy, s.gy, s.gy && { x1: 0, y1: s.gy.v, x2: W, y2: s.gy.v });
+  set(g.sl, s.line, s.line && { x1: s.line.x0, y1: s.line.y, x2: s.line.x1, y2: s.line.y });
+}
+function hideGuides(i) { const g = E.pages[i]?.guides; if (g) [g.gx, g.gy, g.sl].forEach(l => l.classList.remove('on')); }
+
+// Waagerechte Linien einer Seite (einmal pro Seite, im Hintergrund – nie während pointermove)
+function sigLines(i) {
+  if (E.lines[i] || !E.pdf || safeDoc()) return;
+  const pdf = E.pdf, lines = E.lines;
+  lines[i] = 'pending';
+  (async () => {
+    const out = [];
+    try {
+      const page = await pdf.getPage(i + 1), vp = page.getViewport({ scale: 1 }), W = vp.width;
+      const add = (x0, x1, y, min = 24) => { if (x0 > x1) [x0, x1] = [x1, x0]; const w = x1 - x0; if (w >= min && w <= W * 0.9) out.push({ x0, x1, y }); };
+      // a) Vektor-Linien und schmale gefüllte Rechtecke
+      const ol = await page.getOperatorList(), OPS = pdfjsLib.OPS, mul = pdfjsLib.Util.transform;
+      let ctm = vp.transform.slice(); const stack = [];
+      for (let k = 0; k < ol.fnArray.length; k++) {
+        const fn = ol.fnArray[k], a = ol.argsArray[k];
+        if (fn === OPS.save) stack.push(ctm);
+        else if (fn === OPS.restore) ctm = stack.pop() || ctm;
+        else if (fn === OPS.transform) ctm = mul(ctm, a);
+        else if (fn === OPS.paintFormXObjectBegin) { stack.push(ctm); if (Array.isArray(a?.[0]) || ArrayBuffer.isView(a?.[0])) ctm = mul(ctm, a[0]); }
+        else if (fn === OPS.paintFormXObjectEnd) ctm = stack.pop() || ctm;
+        else if (fn === OPS.constructPath) pathLines(a, ol.fnArray[k + 1], ctm, OPS, add);
+      }
+      // b) Unterstrich-Folgen „___“ aus dem Text (genaue Start-/End-X und Y)
+      const items = await loadText(i);
+      (Array.isArray(items) ? items : []).forEach(it => {
+        const re = /_{3,}/g; let m;
+        while ((m = re.exec(it.str))) {
+          let x0 = it.x, x1 = it.x + it.w;
+          if (m[0].length !== it.str.length) {
+            mctx.font = `${it.size}px ${FONT_CSS[it.font] || FONT_CSS.sans}`;
+            const tot = mctx.measureText(it.str).width || 1, f = it.w / tot;
+            x0 = it.x + mctx.measureText(it.str.slice(0, m.index)).width * f;
+            x1 = x0 + mctx.measureText(m[0]).width * f;
+          }
+          add(x0, x1, it.base + it.size * 0.12, 12);
+        }
+      });
+    } catch (e) { console.warn(e); }
+    if (pdf !== E.pdf || lines !== E.lines) return;
+    // gleiche Linien (z. B. Rechteck aus zwei Kanten, doppelt gezeichnet) zusammenfassen
+    out.sort((a, b) => a.y - b.y || a.x0 - b.x0);
+    const res = [];
+    for (const L of out) {
+      const q = res.find(r => Math.abs(r.y - L.y) < 1.5 && L.x0 <= r.x1 + 1 && L.x1 >= r.x0 - 1);
+      if (q) { q.x0 = Math.min(q.x0, L.x0); q.x1 = Math.max(q.x1, L.x1); } else res.push({ ...L });
+      if (res.length >= 400) break;
+    }
+    res.forEach((L, n) => L.k = 'L' + n);
+    lines[i] = res;
+  })();
+}
+// Pfad aus der pdf.js-Operatorliste → waagerechte Linien (pdf.js ≥ 5: [Zeichen-Op, [Pfaddaten], minMax], ältere: [Ops, Koordinaten, minMax])
+function pathLines(a, next, ctm, OPS, add) {
+  if (!a) return;
+  const subs = []; let cur = null, paint;
+  const move = (x, y) => { cur = { pts: [[x, y]], curved: false }; subs.push(cur); };
+  const line = (x, y) => cur ? cur.pts.push([x, y]) : move(x, y);
+  const curve = (x, y) => { line(x, y); cur.curved = true; };
+  const rect = (x, y, w, h) => { move(x, y); line(x + w, y); line(x + w, y + h); line(x, y + h); line(x, y); };
+  if (typeof a[0] === 'number') {
+    paint = a[0];
+    const d = Array.isArray(a[1]) ? a[1][0] : a[1]; if (!d) return;
+    for (let n = 0; n < d.length;) {
+      switch (d[n++]) {                                 // DrawOPS: 0 moveTo, 1 lineTo, 2 curveTo, 3 quadraticCurveTo, 4 closePath
+        case 0: move(d[n++], d[n++]); break;
+        case 1: line(d[n++], d[n++]); break;
+        case 2: n += 6; curve(d[n - 2], d[n - 1]); break;
+        case 3: n += 4; curve(d[n - 2], d[n - 1]); break;
+        case 4: if (cur) line(...cur.pts[0]); break;
+        default: return;
+      }
+    }
+  } else if (Array.isArray(a[0])) {
+    paint = next;
+    const c = a[1] || []; let n = 0;
+    for (const op of a[0]) {
+      if (op === OPS.moveTo) move(c[n++], c[n++]);
+      else if (op === OPS.lineTo) line(c[n++], c[n++]);
+      else if (op === OPS.curveTo) { n += 6; curve(c[n - 2], c[n - 1]); }
+      else if (op === OPS.curveTo2 || op === OPS.curveTo3) { n += 4; curve(c[n - 2], c[n - 1]); }
+      else if (op === OPS.rectangle) rect(c[n++], c[n++], c[n++], c[n++]);
+      else if (op === OPS.closePath) { if (cur) line(...cur.pts[0]); }
+    }
+  } else return;
+  if (paint == null || paint === OPS.endPath) return;   // nur Beschneidungspfad – nicht sichtbar
+  const stroked = [OPS.stroke, OPS.closeStroke, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke].includes(paint);
+  const T = ([x, y]) => [ctm[0] * x + ctm[2] * y + ctm[4], ctm[1] * x + ctm[3] * y + ctm[5]];
+  for (const sp of subs) {
+    if (sp.curved) continue;
+    const P = sp.pts.map(T);
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    P.forEach(([x, y]) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); });
+    if (y1 - y0 <= 3) { add(x0, x1, (y0 + y1) / 2); continue; }  // einzelne Linie oder schmaler Balken
+    if (!stroked) continue;                                      // gefüllte Fläche: Kanten sind keine Linien
+    for (let n = 1; n < P.length; n++) if (Math.abs(P[n][1] - P[n - 1][1]) < 0.6) add(P[n - 1][0], P[n][0], (P[n][1] + P[n - 1][1]) / 2);
+  }
+}
+
 function resizeObj(o, orig, b, x, y) {
   const nw = Math.max(6, x - b.x), nh = Math.max(4, y - b.y);
   if (o.type === 'text') {
@@ -1578,7 +1759,7 @@ function select(id) {
   const prev = E.sel && byId(E.sel);
   E.sel = id;
   if (prev && prev.page !== byId(id)?.page) renderLayer(prev.page);
-  const o = byId(id); if (o) renderLayer(o.page);
+  const o = byId(id); if (o) { renderLayer(o.page); if (baseOff(o)) sigLines(o.page); }
   placeSelMenu();
 }
 function hideSelMenu() { $('selmenu').classList.remove('show'); }
