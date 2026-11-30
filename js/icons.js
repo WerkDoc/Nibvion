@@ -125,6 +125,7 @@ const P = {
   gif: '<rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M9.5 10H7.8a1.3 1.3 0 0 0-1.3 1.3v1.4A1.3 1.3 0 0 0 7.8 14h1.7v-2H8.4M12 10v4M14.5 14v-4h2.5M14.5 12h2"/>',
   spotlight: '<circle cx="12" cy="12" r="4.5"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
   lightbox: '<rect x="2.5" y="4" width="19" height="14" rx="2"/><rect x="5.5" y="7" width="5" height="7" rx=".8" transform="rotate(-6 8 10.5)"/><rect x="13" y="7" width="5" height="7" rx=".8" transform="rotate(5 15.5 10.5)"/><path d="M7 21h10"/>',
+  foldSheet: '<path d="M3 6.5 9 4v15l-6 2.5z"/><path d="m9 4 6 2.5v15L9 19"/><path d="m15 6.5 6-2.5v15l-6 2.5"/>',
   layers: '<path d="m12 3 9 4.6-9 4.6-9-4.6z"/><path d="m3 12 9 4.6 9-4.6"/><path d="m3 16.4 9 4.6 9-4.6"/>',
   vector: '<path d="M4 19 19 5"/><circle cx="4" cy="19" r="1.6"/><circle cx="19" cy="5" r="1.6"/><path d="M5 6c4 0 5 3 7 6s3 6 7 6"/>',
   form: '<rect x="3" y="3" width="18" height="18" rx="3"/><rect x="6.5" y="7" width="11" height="3.2" rx=".8"/><rect x="6.5" y="13.5" width="3.5" height="3.5" rx=".8"/><path d="m7.3 15.2 1 1 1.6-2M12.5 15.3h5"/>',
