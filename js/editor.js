@@ -3,6 +3,8 @@ import { aiScan } from './aifx.js';
 import { db, uid } from './db.js';
 import { icon, hydrateIcons } from './icons.js';
 import { sheet, toast, busy, confirmDlg, promptDlg, esc, pickFiles, today, haptic } from './ui.js';
+import { saveCard } from './savecard.js';
+import { scrollDepth } from './depth.js';
 import { pdfjsLib, IOS, loadPdf, closePdf, pageInfos, flatten, pagesOp, renderThumb, inkPath, normalizeImage, TEXT_ASC, LINE_H, FONT_CSS, pdfFontInfo, addHighlights } from './pdfcore.js';
 import { makeSymbol } from './sign.js';
 import { signatureSheet, stampSheet, freshStamp } from './assets.js';
@@ -482,7 +484,7 @@ async function swapBytes(st, msg) {
 }
 
 // ======================= Seiten-Layout =======================
-let io;
+let io, depth;
 function buildPages() {
   const wrap = $('ed-pages'); wrap.innerHTML = '';
   wrap.classList.toggle('anim', E.infos.length <= 20);      // Einblend-Animation nur bei kurzen PDFs (iOS-Speicher)
@@ -513,6 +515,7 @@ function buildPages() {
   });
   layoutPages();
   E.pages.forEach((_, i) => renderLayer(i));
+  depth?.observe(E.pages.map(p => p.el));
   sc.scrollTop = 0; sc.scrollLeft = 0;
   updPageChip();
 }
@@ -2191,6 +2194,7 @@ function moreSheet() {
             busy(true, 'PDF wird erstellt …');
             const bytes = await exportBytes(); busy(false);
             downloadBytes(bytes, pdfName());
+            saveCard({ kind: 'export', name: pdfName(), getBytes: async () => bytes });
           }
           if (a === 'bake') {
             if (!E.objects.length) return toast('Keine offenen Änderungen');
@@ -2480,7 +2484,7 @@ async function fixSheet() {
           const r = await fixatePdf(src, { raster: st.raster, dpi: st.dpi, title: base, onProgress: t => busy(true, t) });
           busy(false);
           if (how === 'share') await shareBytes(r.bytes, name);
-          else if (how === 'download') downloadBytes(r.bytes, name);
+          else if (how === 'download') { downloadBytes(r.bytes, name); saveCard({ kind: 'export', name, getBytes: async () => r.bytes }); }
           else {
             busy(true, 'Kopie wird gespeichert …');
             const { saveNewDoc } = await import('./app.js');
@@ -2711,6 +2715,7 @@ export function initEditor() {
     jump: i => { const p = E.pages[i]; if (p) sc.scrollTop = Math.max(0, p.el.offsetTop - 12); $('page-label').textContent = `${i + 1} / ${E.pages.length}`; },
     done: () => { rerenderVisible(); updPageChip(); },
   });
+  depth = scrollDepth(sc);   // Papier-Tiefenschatten beim schnellen Wischen
   sc.addEventListener('scroll', () => { updPageChip(); if (E.sel) placeSelMenu(); if (E.tsel && tbar?.classList.contains('show')) placeTselBar(); insp?.reposition(); }, { passive: true });
   sc.addEventListener('contextmenu', e => { if (E.mode === 'view') e.preventDefault(); });
   // Pinch-Zoom
