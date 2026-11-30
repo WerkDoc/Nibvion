@@ -4,6 +4,8 @@
 // (getTextContent, Koordinaten-Abgleich), bei gescannten Stellen lokal per Tesseract –
 // und mit der Logik aus translate.js übersetzt (DeepL oder Offline-Wörterbuch).
 // Während des Ziehens läuft nur ein drawImage pro Frame → bleibt flüssig.
+// Zweiter Modus „Rechteck“: Bereich auf der Seite aufziehen → derselbe Lese-/Übersetzungsweg,
+// Ergebnis in einer Karte direkt unter der Markierung.
 import { icon } from './icons.js';
 import { toast, esc, haptic } from './ui.js';
 import { settings } from './settings.js';
@@ -29,6 +31,9 @@ export function magicLens(ctx) {
     view: settings.get('lensView') === 'orig' ? 'orig' : 'tr',
     target: settings.get('trTarget') || 'DE',
     orig: '', tr: {}, src: '', lang: '', offline: false, gen: 0, busy: false, peek: false,
+    mode: 'lens',             // 'lens' (runde Linse) | 'rect' (Bereich aufziehen)
+    rect: null,               // Markierung in PDF-Einheiten: { i, x0, y0, x1, y1 }
+    done: false,              // Lesen der Markierung abgeschlossen (auch ohne Treffer)
   };
   const el = document.createElement('div');
   el.className = 'mlens';
@@ -47,15 +52,50 @@ export function magicLens(ctx) {
       <button class="ml-copy" aria-label="Text kopieren">${icon('copy')}</button>
     </div>`;
   ctx.host.appendChild(el);
+
+  // Modus-Umschalter (kompaktes Pill-Toggle oben über der Seite)
+  const mode = document.createElement('div');
+  mode.className = 'ml-mode';
+  mode.innerHTML = `
+    <div class="mm-seg" role="tablist" aria-label="Modus der Lupe">
+      <button data-m="lens" role="tab">${icon('search')}<span>Lupe</span></button>
+      <button data-m="rect" role="tab"><i class="mm-rect"></i><span>Rechteck</span></button>
+    </div>
+    <button class="mm-x" aria-label="Lupe schließen">✕</button>`;
+  ctx.host.appendChild(mode);
+
+  // Rechteck-Modus: Fläche über dem Seitenbereich zum Aufziehen, Rahmen + Ergebnis-Karte
+  const ov = document.createElement('div');
+  ov.className = 'mrect';
+  ov.hidden = true;
+  ov.innerHTML = `
+    <div class="mr-hint">Mit dem Finger einen Bereich aufziehen<small>Zwei Finger: Seite scrollen</small></div>
+    <div class="mr-box" hidden></div>
+    <div class="mr-card" hidden>
+      <div class="mr-head">
+        <div class="ml-seg"><button data-v="orig">Original</button><button data-v="tr">Übersetzung</button></div>
+        <label class="ml-lang" aria-label="Zielsprache"><span></span><select></select></label>
+        <button class="ml-copy" aria-label="Text kopieren">${icon('copy')}</button>
+        <button class="mr-x" aria-label="Ergebnis schließen">✕</button>
+      </div>
+      <div class="mr-out"></div>
+      <div class="ml-load" hidden><i></i><i></i><i></i></div>
+      <button class="mr-new">Neue Markierung</button>
+    </div>`;
+  ctx.host.appendChild(ov);
+  const box = ov.querySelector('.mr-box'), card = ov.querySelector('.mr-card'), out = ov.querySelector('.mr-out');
+  const hint = ov.querySelector('.mr-hint'), cardLoad = card.querySelector('.ml-load');
+  const all = q => [...el.querySelectorAll(q), ...ov.querySelectorAll(q)];
   const glass = el.querySelector('.ml-glass'), cv = el.querySelector('.ml-zoom'), cx = cv.getContext('2d');
   const txt = el.querySelector('.ml-text'), txtIn = txt.firstElementChild, load = el.querySelector('.ml-load');
-  const sel = el.querySelector('select'), langLbl = el.querySelector('.ml-lang span');
+  const sels = all('select'), langLbls = all('.ml-lang span');
 
   // Sprachen erst bei Bedarf aus translate.js (zieht keine Scanner-Module beim Editor-Start)
   let T = null, M = null;
   const tmod = () => T ??= import('./translate.js').then(m => (M = m));
   tmod().then(m => {
-    sel.innerHTML = m.LANGS.map(l => `<option value="${l[0]}"${l[0] === st.target ? ' selected' : ''}>${esc(l[1])}</option>`).join('');
+    const opts = m.LANGS.map(l => `<option value="${l[0]}"${l[0] === st.target ? ' selected' : ''}>${esc(l[1])}</option>`).join('');
+    sels.forEach(s => s.innerHTML = opts);
     syncBar();
   });
 
@@ -118,20 +158,43 @@ export function magicLens(ctx) {
 
   // ---------- Text unter dem Glas ----------
   // Bereich, den das Glas zeigt (in PDF-Einheiten der Seite)
+  // Jede Region liefert: span(t) → [links, rechts] auf Höhe des Textstücks (oder null),
+  // read = Lesebereich für OCR, inside(x, y) = Wortmitte zählt, k = Render-Maßstab für OCR.
   const regionOf = hit => {
     const info = ctx.infos()[hit.i], s = info.w / hit.r.width;
-    const R = st.d / 2 / ZOOM;
-    return { cx: (st.x - hit.r.left) * s, cy: (st.y - hit.r.top) * s, R: R * s, s, info };
+    const cx = (st.x - hit.r.left) * s, cy = (st.y - hit.r.top) * s, R = st.d / 2 / ZOOM * s;
+    return {
+      info,
+      span: t => {
+        const dy = Math.abs(t.top + t.h / 2 - cy);
+        if (dy > R + t.h * 0.2) return null;
+        const half = Math.sqrt(Math.max(0, R * R - Math.min(dy, R) ** 2));       // halbe Sehnenlänge auf Zeilenhöhe
+        return [cx - half, cx + half];
+      },
+      // Breiter lesen als das Glas (ganze Wörter am Rand), danach nur Wörter mit Mitte im Kreis behalten
+      read: { x0: cx - R * 1.9, y0: cy - R * 1.15, x1: cx + R * 1.9, y1: cy + R * 1.15 },
+      inside: (x, y) => Math.hypot(x - cx, y - cy) <= R,
+      k: Math.min(6, Math.max(1, 1000 / (R * 2))),                              // Glas ≈ 1000 px → gut lesbar für Tesseract
+    };
+  };
+  const rectRegion = q => {
+    const info = ctx.infos()[q.i], w = q.x1 - q.x0, h = q.y1 - q.y0;
+    return {
+      info,
+      span: t => { const my = t.top + t.h / 2; return my < q.y0 - t.h * 0.2 || my > q.y1 + t.h * 0.2 ? null : [q.x0, q.x1]; },
+      read: { x0: q.x0 - 28, y0: q.y0 - 4, x1: q.x1 + 28, y1: q.y1 + 4 },
+      inside: (x, y) => x >= q.x0 && x <= q.x1 && y >= q.y0 && y <= q.y1,
+      // groß genug für gute Erkennung, aber nie riesige Canvas-Flächen (iOS-Speicher)
+      k: Math.min(6, Math.max(1.5, 1400 / Math.max(w, h)), Math.sqrt(12e6 / Math.max(1, (w + 56) * (h + 8)))),
+    };
   };
 
-  // Digitaler Text: Textstücke, die den Kreis schneiden; pro Zeile nur der Teil im Kreis (auf Wortgrenzen)
+  // Digitaler Text: Textstücke, die die Region schneiden; pro Zeile nur der Teil in der Region (auf Wortgrenzen)
   function digitalText(items, g) {
     const rows = [];
     for (const t of items) {
-      const my = t.top + t.h / 2, dy = Math.abs(my - g.cy);
-      if (dy > g.R + t.h * 0.2) continue;
-      const half = Math.sqrt(Math.max(0, g.R * g.R - Math.min(dy, g.R) ** 2));   // halbe Sehnenlänge auf Zeilenhöhe
-      const a = Math.max(t.x, g.cx - half), b = Math.min(t.x + t.w, g.cx + half);
+      const sp = g.span(t); if (!sp) continue;
+      const a = Math.max(t.x, sp[0]), b = Math.min(t.x + t.w, sp[1]);
       if (b - a < Math.min(t.w, t.size) * 0.35) continue;
       let s = t.str;
       if (a > t.x + 0.5 || b < t.x + t.w - 0.5) {
@@ -160,11 +223,10 @@ export function magicLens(ctx) {
 
   // Gescannte Stelle: Ausschnitt scharf neu rendern (pdf.js) – sonst aus dem Seiten-Canvas schneiden
   async function ocrText(hit, g) {
-    // Breiter lesen als das Glas (ganze Wörter am Rand), danach nur Wörter mit Mitte im Kreis behalten
-    const x0 = Math.max(0, g.cx - g.R * 1.9), y0 = Math.max(0, g.cy - g.R * 1.15);
-    const w = Math.min(g.info.w, g.cx + g.R * 1.9) - x0, h = Math.min(g.info.h, g.cy + g.R * 1.15) - y0;
+    const x0 = Math.max(0, g.read.x0), y0 = Math.max(0, g.read.y0);
+    const w = Math.min(g.info.w, g.read.x1) - x0, h = Math.min(g.info.h, g.read.y1) - y0;
     if (w < 4 || h < 4) return '';
-    const k = Math.min(6, Math.max(1, 1000 / (g.R * 2)));            // Glas ≈ 1000 px → Schrift gut lesbar für Tesseract
+    const k = g.k;
     const c = document.createElement('canvas'); c.width = Math.ceil(w * k); c.height = Math.ceil(h * k);
     const x = c.getContext('2d', { willReadFrequently: true });
     x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
@@ -183,11 +245,10 @@ export function magicLens(ctx) {
     const { lensWords } = await import('./ocr.js');
     const words = await lensWords(c);
     c.width = c.height = 0;
-    const ccx = (g.cx - x0) * k, ccy = (g.cy - y0) * k, R = g.R * k;
     const lines = new Map();
     for (const wd of words) {
       const mx = (wd.b[0] + wd.b[2]) / 2, my = (wd.b[1] + wd.b[3]) / 2;
-      if (Math.hypot(mx - ccx, my - ccy) > R) continue;
+      if (!g.inside(x0 + mx / k, y0 + my / k)) continue;
       if (!lines.has(wd.line)) lines.set(wd.line, []);
       lines.get(wd.line).push(wd);
     }
@@ -203,15 +264,22 @@ export function magicLens(ctx) {
 
   let deb = 0;
   const schedule = (ms = DEBOUNCE) => { clearTimeout(deb); deb = setTimeout(read, ms); };
-  const invalidate = () => { st.gen++; clearTimeout(deb); st.orig = ''; st.tr = {}; st.src = ''; setBusy(false); showText(); };
+  const invalidate = () => { st.gen++; clearTimeout(deb); st.orig = ''; st.tr = {}; st.src = ''; st.done = false; setBusy(false); showText(); };
+
+  // Seite der Markierung (aktuelle Bildschirmlage)
+  const rectHit = () => {
+    const q = st.rect, p = q && ctx.pages()[q.i];
+    return p ? { i: q.i, p, r: p.el.getBoundingClientRect() } : null;
+  };
 
   async function read() {
     const my = ++st.gen;
-    const hit = pageAt();
+    const rect = st.mode === 'rect';
+    const hit = rect ? rectHit() : pageAt();
     if (!hit) { st.orig = ''; st.tr = {}; showText(); return; }
     setBusy(true);
     try {
-      const g = regionOf(hit);
+      const g = rect ? rectRegion(st.rect) : regionOf(hit);
       let text = '', src = 'pdf';
       try { text = digitalText(await ctx.loadText(hit.i), g); } catch (e) { console.warn(e); }
       if (my !== st.gen) return;
@@ -219,12 +287,12 @@ export function magicLens(ctx) {
         src = 'ocr'; text = await ocrText(hit, g);
         if (my !== st.gen) return;
       }
-      st.orig = text; st.src = src; st.tr = {};
+      st.orig = text; st.src = src; st.tr = {}; st.done = true;
       if (!text) { setBusy(false); showText(); return; }
       if (st.view === 'tr') await translate(my); else { setBusy(false); showText(); }
     } catch (e) {
       console.warn(e);
-      if (my === st.gen) { setBusy(false); toast(e.message || 'Text konnte nicht gelesen werden', true); showText(); }
+      if (my === st.gen) { st.done = true; setBusy(false); toast(e.message || 'Text konnte nicht gelesen werden', true); showText(); }
     }
   }
   async function translate(my = st.gen) {
@@ -244,7 +312,7 @@ export function magicLens(ctx) {
     setBusy(false); showText();
   }
 
-  function setBusy(on) { st.busy = on; load.hidden = !on; }
+  function setBusy(on) { st.busy = on; load.hidden = !on; cardLoad.hidden = !on; }
   function shownText() { return st.view === 'tr' ? (st.tr[st.target] || '') : st.orig; }
   function showText() {
     const t = shownText();
@@ -255,6 +323,7 @@ export function magicLens(ctx) {
       else if (st.offline) note = 'Offline-Wörterbuch · Wort für Wort';
       else if (st.lang && M) note = `DeepL · aus dem ${M.langName(st.lang)}en`;
     } else if (st.view === 'orig' && st.orig) note = st.src === 'ocr' ? 'Texterkennung (Scan)' : 'PDF-Text';
+    if (st.mode === 'rect') { showCard(t, note); syncBar(); return; }
     const has = !!(t || note) && !st.drag && !st.peek;
     txt.hidden = !has;
     if (has) {
@@ -268,11 +337,145 @@ export function magicLens(ctx) {
     syncBar();
   }
   function syncBar() {
-    el.querySelectorAll('.ml-seg button').forEach(b => b.classList.toggle('on', b.dataset.v === st.view));
-    const o = sel.selectedOptions?.[0];
-    langLbl.textContent = st.target.split('-')[0];
-    if (o && o.value !== st.target) sel.value = st.target;
-    el.querySelector('.ml-copy').disabled = !shownText();
+    all('.ml-seg button').forEach(b => b.classList.toggle('on', b.dataset.v === st.view));
+    mode.querySelectorAll('.mm-seg button').forEach(b => { const on = b.dataset.m === st.mode; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+    mode.classList.toggle('rect', st.mode === 'rect');
+    for (const s of sels) if (s.options.length && s.value !== st.target) s.value = st.target;
+    langLbls.forEach(l => l.textContent = st.target.split('-')[0]);
+    all('.ml-copy').forEach(b => b.disabled = !shownText());
+  }
+
+  // ---------- Rechteck-Modus ----------
+  const ovBox = () => ov.getBoundingClientRect();
+  // Fläche, Umschalter und Markierung an den Seitenbereich anpassen
+  function layout() {
+    const h = ctx.host.getBoundingClientRect(), b = ctx.scroller.getBoundingClientRect();
+    Object.assign(ov.style, { left: b.left - h.left + 'px', top: b.top - h.top + 'px', width: b.width + 'px', height: b.height + 'px' });
+    mode.style.left = (b.left - h.left + b.width / 2) + 'px';
+    mode.style.top = (b.top - h.top + 10) + 'px';
+    placeRect();
+  }
+  // Markierung (PDF-Einheiten) → Bildschirmrahmen relativ zur Fläche
+  function rectScreen() {
+    const hit = rectHit(); if (!hit) return null;
+    const o = ovBox(), info = ctx.infos()[hit.i], s = hit.r.width / info.w, q = st.rect;
+    return { l: hit.r.left - o.left + q.x0 * s, t: hit.r.top - o.top + q.y0 * s, w: (q.x1 - q.x0) * s, h: (q.y1 - q.y0) * s, W: o.width, H: o.height };
+  }
+  const setBox = (l, t, w, h) => Object.assign(box.style, { transform: `translate3d(${l}px, ${t}px, 0)`, width: w + 'px', height: h + 'px' });
+  function placeRect() {
+    if (st.mode !== 'rect' || d0) return;
+    const R = st.rect && rectScreen();
+    box.hidden = !R; hint.hidden = !!st.rect;
+    if (!R) { card.hidden = true; return; }
+    setBox(R.l, R.t, R.w, R.h);
+    if (card.hidden) return;
+    // Karte unter die Markierung, sonst darüber, notfalls unten im Bild
+    const cw = Math.min(340, R.W - 16);
+    card.style.width = cw + 'px';
+    const ch = card.offsetHeight;
+    const left = Math.min(Math.max(8, R.l + R.w / 2 - cw / 2), R.W - cw - 8);
+    let top = R.t + R.h + 10;
+    if (top + ch > R.H - 8) top = R.t - 10 - ch >= 8 ? R.t - 10 - ch : R.H - 8 - ch;
+    card.style.transform = `translate3d(${left}px, ${Math.max(8, top)}px, 0)`;
+  }
+  function showCard(t, note) {
+    if (!st.rect || d0) { card.hidden = true; return; }
+    const msg = st.busy ? 'Text wird gelesen …' : !st.done ? '' : !st.orig ? 'Kein Text in der Markierung gefunden' : '';
+    out.innerHTML = `${t ? `<div class="ml-t">${esc(t).replace(/\n/g, '<br>')}</div>` : ''}${msg ? `<div class="mr-msg">${esc(msg)}</div>` : ''}${note && !st.busy ? `<div class="ml-note">${esc(note)}</div>` : ''}`;
+    out.scrollTop = 0;
+    const was = card.hidden;
+    card.hidden = false;
+    if (was) { card.classList.remove('pop'); void card.offsetWidth; card.classList.add('pop'); }
+    placeRect();
+  }
+  function clearRect() {
+    invalidate(); st.rect = null; card.hidden = true; box.hidden = true; hint.hidden = false;
+  }
+  function setMode(m) {
+    if (st.mode === m) return;
+    st.mode = m; haptic();
+    clearRect(); st.peek = false;
+    el.classList.toggle('off', m === 'rect');
+    ov.hidden = m !== 'rect';
+    if (m === 'lens') { place(); redraw(); schedule(200); }
+    else layout();
+    syncBar();
+  }
+
+  // Aufziehen: ein Finger zieht den Rahmen, zwei Finger scrollen die Seite
+  const ptrs = new Map();
+  let d0 = null, pan = null;
+  const ovXY = e => { const o = ovBox(); return { x: Math.min(o.width, Math.max(0, e.clientX - o.left)), y: Math.min(o.height, Math.max(0, e.clientY - o.top)) }; };
+  const mid = () => { const v = [...ptrs.values()]; return { x: (v[0].x + v[1].x) / 2, y: (v[0].y + v[1].y) / 2 }; };
+  ov.addEventListener('pointerdown', e => {
+    if (e.button > 0 || card.contains(e.target)) return;
+    e.preventDefault();
+    try { ov.setPointerCapture(e.pointerId); } catch {}
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ptrs.size === 1) {
+      d0 = { id: e.pointerId, a: ovXY(e), moved: false };
+    } else if (ptrs.size === 2) {
+      // zweiter Finger → Aufziehen abbrechen, stattdessen scrollen
+      const had = d0?.moved; d0 = null; pan = mid();
+      ov.classList.remove('drawing');
+      if (had) placeRect();
+    }
+  });
+  ov.addEventListener('pointermove', e => {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pan && ptrs.size >= 2) {
+      const m = mid(); ctx.scroller.scrollBy(pan.x - m.x, pan.y - m.y); pan = m; return;
+    }
+    if (!d0 || e.pointerId !== d0.id) return;
+    const b = ovXY(e);
+    if (!d0.moved) {
+      if (Math.hypot(b.x - d0.a.x, b.y - d0.a.y) < 6) return;
+      d0.moved = true; invalidate(); card.hidden = true; hint.hidden = true; box.hidden = false;
+      ov.classList.add('drawing');
+    }
+    d0.b = b;
+    setBox(Math.min(d0.a.x, b.x), Math.min(d0.a.y, b.y), Math.abs(b.x - d0.a.x), Math.abs(b.y - d0.a.y));
+  });
+  const ovUp = e => {
+    if (!ptrs.delete(e.pointerId)) return;
+    try { ov.releasePointerCapture(e.pointerId); } catch {}
+    if (ptrs.size < 2) pan = null;
+    if (!d0 || e.pointerId !== d0.id) return;
+    const g = d0; d0 = null;
+    ov.classList.remove('drawing');
+    if (e.type === 'pointercancel') { placeRect(); return; }
+    if (!g.moved) { if (st.rect) { haptic(); clearRect(); } return; }      // Tipp daneben: Markierung verwerfen
+    finishRect(g.a, g.b || g.a);
+  };
+  ov.addEventListener('pointerup', ovUp);
+  ov.addEventListener('pointercancel', ovUp);
+  ov.addEventListener('touchmove', e => { if (!out.contains(e.target)) e.preventDefault(); }, { passive: false });
+  ov.addEventListener('wheel', e => { if (out.contains(e.target)) return; e.preventDefault(); ctx.scroller.scrollBy(e.deltaX, e.deltaY); }, { passive: false });
+  card.addEventListener('pointerdown', e => e.stopPropagation());
+
+  // Rahmen (Flächen-Koordinaten) → Seite mit der größten Überdeckung, auf sie zugeschnitten
+  function finishRect(a, b) {
+    const o = ovBox();
+    const L = o.left + Math.min(a.x, b.x), T = o.top + Math.min(a.y, b.y), Rr = o.left + Math.max(a.x, b.x), B = o.top + Math.max(a.y, b.y);
+    let best = null, area = 0;
+    ctx.pages().forEach((p, i) => {
+      const r = p.el.getBoundingClientRect();
+      const w = Math.min(Rr, r.right) - Math.max(L, r.left), h = Math.min(B, r.bottom) - Math.max(T, r.top);
+      if (w > 0 && h > 0 && w * h > area) { area = w * h; best = { i, r }; }
+    });
+    if (!best || Math.min(Rr, best.r.right) - Math.max(L, best.r.left) < 12 || Math.min(B, best.r.bottom) - Math.max(T, best.r.top) < 10) {
+      clearRect(); toast('Bitte einen größeren Bereich auf der Seite aufziehen'); return;
+    }
+    const r = best.r, s = ctx.infos()[best.i].w / r.width;
+    st.rect = {
+      i: best.i,
+      x0: (Math.max(L, r.left) - r.left) * s, y0: (Math.max(T, r.top) - r.top) * s,
+      x1: (Math.min(Rr, r.right) - r.left) * s, y1: (Math.min(B, r.bottom) - r.top) * s,
+    };
+    haptic(); placeRect();
+    setBusy(true); showText();
+    read();
   }
 
   // ---------- Gesten ----------
@@ -325,31 +528,44 @@ export function magicLens(ctx) {
   txt.addEventListener('pointerdown', e => { if (txtIn.scrollHeight > txtIn.clientHeight + 2) e.stopPropagation(); });
   txt.addEventListener('touchmove', e => { if (txtIn.scrollHeight > txtIn.clientHeight + 2) e.stopPropagation(); }, { passive: true });
 
-  el.querySelectorAll('.ml-seg button').forEach(b => b.onclick = () => {
+  mode.querySelectorAll('.mm-seg button').forEach(b => b.onclick = () => setMode(b.dataset.m));
+  mode.addEventListener('pointerdown', e => e.stopPropagation());
+  mode.querySelector('.mm-x').onclick = () => { haptic(); close(); };
+  card.querySelector('.mr-x').onclick = () => { haptic(); clearRect(); };
+  card.querySelector('.mr-new').onclick = () => { haptic(); clearRect(); };
+
+  all('.ml-seg button').forEach(b => b.onclick = () => {
     if (st.view === b.dataset.v) return;
     st.view = b.dataset.v; settings.set('lensView', st.view); haptic(); st.peek = false;
     if (st.view === 'tr' && st.orig) translate(); else showText();
   });
-  sel.onchange = () => {
+  sels.forEach(sel => sel.onchange = () => {
     st.target = sel.value; settings.set('trTarget', st.target); haptic(); st.peek = false;
     if (st.view !== 'tr') { st.view = 'tr'; settings.set('lensView', 'tr'); }
     if (st.orig) translate(); else showText();
-  };
-  el.querySelector('.ml-copy').onclick = async () => {
+  });
+  all('.ml-copy').forEach(b => b.onclick = async () => {
     const t = shownText(); if (!t) return;
     try { await navigator.clipboard.writeText(t); haptic(); toast('Text kopiert'); } catch { toast('Kopieren nicht möglich', true); }
-  };
+  });
   el.querySelector('.ml-x').onclick = () => { haptic(); close(); };
   // Bar-Bedienung darf die Seite darunter nicht bewegen
   el.querySelector('.ml-bar').addEventListener('pointerdown', e => e.stopPropagation());
 
   // Seite unter der Linse bewegt sich (Scrollen, Zoomen) → Glas nachführen, danach neu lesen
-  const onScroll = () => { redraw(); if (!st.drag) { if (st.orig || st.busy) invalidate(); schedule(450); } };
+  // Im Rechteck-Modus wandert die Markierung einfach mit der Seite mit (kein neues Lesen)
+  const onScroll = () => {
+    if (st.mode === 'rect') { placeRect(); return; }
+    redraw(); if (!st.drag) { if (st.orig || st.busy) invalidate(); schedule(450); }
+  };
   ctx.scroller.addEventListener('scroll', onScroll, { passive: true });
-  const onResize = () => { place(); redraw(); };
+  const onResize = () => { layout(); if (st.mode === 'lens') { place(); redraw(); } };
   addEventListener('resize', onResize);
   // Seiten werden nach dem Zoomen schärfer neu gerendert → ab und zu nachzeichnen (nur wenn sichtbar)
-  const tick = setInterval(() => { if (!document.hidden && !st.drag) redraw(); }, 700);
+  const tick = setInterval(() => {
+    if (document.hidden) return;
+    if (st.mode === 'rect') placeRect(); else if (!st.drag) redraw();
+  }, 700);
 
   let closed = false;
   function close() {
@@ -357,13 +573,13 @@ export function magicLens(ctx) {
     st.gen++; clearTimeout(deb); clearInterval(tick); cancelAnimationFrame(raf);
     ctx.scroller.removeEventListener('scroll', onScroll);
     removeEventListener('resize', onResize);
-    el.classList.add('out');
-    setTimeout(() => { el.remove(); cv.width = cv.height = 0; }, 220);
+    el.classList.add('out'); mode.classList.add('out'); ov.classList.add('out');
+    setTimeout(() => { el.remove(); mode.remove(); ov.remove(); cv.width = cv.height = 0; }, 220);
     ctx.onClose?.();
   }
 
-  place(); draw(); showText();
-  requestAnimationFrame(() => el.classList.add('in'));
+  layout(); place(); draw(); showText();
+  requestAnimationFrame(() => { el.classList.add('in'); mode.classList.add('in'); });
   schedule(380);
   return { close, el };
 }
