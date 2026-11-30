@@ -340,3 +340,85 @@ function readMode(pages, resKey, target) {
     try { await navigator.clipboard.writeText(parts.map(p => p.t).join('\n\n')); toast('Text kopiert'); } catch { toast('Kopieren nicht möglich', true); }
   };
 }
+
+// ================= Kurz-Übersetzung (Magische Lupe & Co.) =================
+// Online: DeepL über die Supabase-Funktion (wie oben). Ohne Einrichtung oder ohne Netz:
+// kleines lokales Wörterbuch, Wort für Wort (DE ⇄ EN, FR/ES/IT → DE). Nur zur Orientierung.
+export { langName };
+
+// Einträge „quelle:ziel“, durch | getrennt. Mehrwort-Einträge erlaubt (bis 3 Wörter).
+const DICT_SRC = {
+  EN: 'the:der|a:ein|an:ein|and:und|or:oder|but:aber|not:nicht|no:nein|yes:ja|of:von|to:zu|in:in|on:auf|at:bei|for:für|with:mit|without:ohne|from:aus|by:von|about:über|as:als|if:wenn|then:dann|than:als|this:dies|that:das|these:diese|those:jene|is:ist|are:sind|was:war|were:waren|be:sein|been:gewesen|have:haben|has:hat|had:hatte|do:tun|does:tut|did:tat|will:wird|would:würde|can:kann|could:könnte|must:muss|should:sollte|may:darf|i:ich|you:du|he:er|she:sie|it:es|we:wir|they:sie|my:mein|your:dein|our:unser|their:ihr|his:sein|her:ihr|all:alle|some:einige|any:jede|each:jede|every:jeder|more:mehr|most:meiste|less:weniger|very:sehr|also:auch|only:nur|just:nur|here:hier|there:dort|now:jetzt|today:heute|tomorrow:morgen|yesterday:gestern|always:immer|never:nie|again:wieder|new:neu|old:alt|good:gut|bad:schlecht|big:groß|small:klein|long:lang|short:kurz|high:hoch|low:niedrig|first:erste|last:letzte|next:nächste|other:andere|same:gleich|free:kostenlos|important:wichtig|please:bitte|thank you:danke|thanks:danke|hello:hallo|welcome:willkommen|date:Datum|time:Zeit|day:Tag|days:Tage|week:Woche|month:Monat|year:Jahr|years:Jahre|name:Name|first name:Vorname|last name:Nachname|address:Adresse|street:Straße|city:Stadt|country:Land|phone:Telefon|email:E-Mail|number:Nummer|amount:Betrag|price:Preis|total:Gesamt|tax:Steuer|invoice:Rechnung|payment:Zahlung|order:Bestellung|customer:Kunde|delivery:Lieferung|account:Konto|bank:Bank|money:Geld|cost:Kosten|costs:Kosten|fee:Gebühr|contract:Vertrag|agreement:Vereinbarung|signature:Unterschrift|sign:unterschreiben|page:Seite|pages:Seiten|document:Dokument|file:Datei|text:Text|note:Hinweis|notes:Notizen|information:Information|details:Details|description:Beschreibung|quantity:Menge|item:Artikel|items:Artikel|service:Service|support:Support|help:Hilfe|question:Frage|questions:Fragen|answer:Antwort|problem:Problem|error:Fehler|warning:Warnung|danger:Gefahr|caution:Vorsicht|safety:Sicherheit|instructions:Anleitung|manual:Handbuch|warranty:Garantie|repair:Reparatur|device:Gerät|battery:Akku|screen:Bildschirm|display:Display|charger:Ladegerät|cable:Kabel|power:Strom|water:Wasser|open:offen|closed:geschlossen|close:schließen|start:Start|end:Ende|stop:Stopp|use:verwenden|used:verwendet|make:machen|get:bekommen|give:geben|take:nehmen|see:sehen|look:schauen|read:lesen|write:schreiben|send:senden|receive:erhalten|buy:kaufen|sell:verkaufen|pay:bezahlen|call:anrufen|contact:Kontakt|keep:behalten|remove:entfernen|add:hinzufügen|change:ändern|check:prüfen|enter:eingeben|select:auswählen|click:klicken|press:drücken|turn off:ausschalten|turn on:einschalten|work:Arbeit|home:Zuhause|house:Haus|room:Zimmer|door:Tür|car:Auto|food:Essen|man:Mann|woman:Frau|child:Kind|children:Kinder|people:Leute|person:Person|company:Firma|office:Büro|school:Schule|world:Welt|life:Leben|way:Weg|place:Ort|part:Teil|case:Fall|point:Punkt|group:Gruppe|right:rechts|left:links|up:oben|down:unten|before:vor|after:nach|between:zwischen|under:unter|over:über|into:in|out:aus|off:aus|because:weil|so:also|how:wie|what:was|when:wann|where:wo|who:wer|why:warum|which:welche|one:eins|two:zwei|three:drei|four:vier|five:fünf|six:sechs|seven:sieben|eight:acht|nine:neun|ten:zehn|monday:Montag|tuesday:Dienstag|wednesday:Mittwoch|thursday:Donnerstag|friday:Freitag|saturday:Samstag|sunday:Sonntag|january:Januar|february:Februar|march:März|april:April|may:Mai|june:Juni|july:Juli|august:August|september:September|october:Oktober|november:November|december:Dezember|terms:Bedingungen|conditions:Bedingungen|privacy:Datenschutz|policy:Richtlinie|data:Daten|report:Bericht|request:Anfrage|offer:Angebot|receipt:Quittung|due:fällig|paid:bezahlt|valid:gültig|required:erforderlich|optional:optional|available:verfügbar|included:enthalten|subject:Betreff|dear:liebe|sincerely:mit freundlichen Grüßen|regards:Grüße',
+  FR: 'le:der|la:die|les:die|un:ein|une:eine|et:und|ou:oder|mais:aber|ne:nicht|pas:nicht|non:nein|oui:ja|de:von|du:vom|des:der|à:zu|au:zum|en:in|dans:in|sur:auf|pour:für|avec:mit|sans:ohne|par:durch|est:ist|sont:sind|être:sein|avoir:haben|a:hat|je:ich|tu:du|il:er|elle:sie|nous:wir|vous:Sie|ils:sie|mon:mein|votre:Ihr|ce:dies|cette:diese|qui:wer|que:dass|quoi:was|où:wo|quand:wann|comment:wie|pourquoi:warum|très:sehr|aussi:auch|bonjour:hallo|merci:danke|s\'il vous plaît:bitte|date:Datum|nom:Name|prénom:Vorname|adresse:Adresse|rue:Straße|ville:Stadt|pays:Land|téléphone:Telefon|numéro:Nummer|montant:Betrag|prix:Preis|total:Gesamt|facture:Rechnung|paiement:Zahlung|commande:Bestellung|client:Kunde|contrat:Vertrag|signature:Unterschrift|page:Seite|document:Dokument|jour:Tag|semaine:Woche|mois:Monat|année:Jahr|nouveau:neu|bon:gut|grand:groß|petit:klein|attention:Achtung|danger:Gefahr|aide:Hilfe|eau:Wasser|maison:Haus',
+  ES: 'el:der|la:die|los:die|las:die|un:ein|una:eine|y:und|o:oder|pero:aber|no:nicht|sí:ja|de:von|del:vom|a:zu|al:zum|en:in|sobre:auf|para:für|por:durch|con:mit|sin:ohne|es:ist|son:sind|ser:sein|estar:sein|está:ist|tener:haben|yo:ich|tú:du|él:er|ella:sie|nosotros:wir|usted:Sie|ellos:sie|mi:mein|su:sein|este:dieser|esta:diese|que:dass|qué:was|quién:wer|dónde:wo|cuándo:wann|cómo:wie|por qué:warum|muy:sehr|también:auch|hola:hallo|gracias:danke|por favor:bitte|fecha:Datum|nombre:Name|dirección:Adresse|calle:Straße|ciudad:Stadt|país:Land|teléfono:Telefon|número:Nummer|importe:Betrag|precio:Preis|total:Gesamt|factura:Rechnung|pago:Zahlung|pedido:Bestellung|cliente:Kunde|contrato:Vertrag|firma:Unterschrift|página:Seite|documento:Dokument|día:Tag|semana:Woche|mes:Monat|año:Jahr|nuevo:neu|bueno:gut|grande:groß|pequeño:klein|atención:Achtung|peligro:Gefahr|ayuda:Hilfe|agua:Wasser|casa:Haus',
+  IT: 'il:der|lo:der|la:die|i:die|gli:die|le:die|un:ein|una:eine|e:und|o:oder|ma:aber|non:nicht|no:nein|sì:ja|di:von|del:vom|a:zu|al:zum|in:in|su:auf|per:für|con:mit|senza:ohne|è:ist|sono:sind|essere:sein|avere:haben|ha:hat|io:ich|tu:du|lui:er|lei:sie|noi:wir|voi:ihr|loro:sie|mio:mein|suo:sein|questo:dieser|questa:diese|che:dass|cosa:was|chi:wer|dove:wo|quando:wann|come:wie|perché:warum|molto:sehr|anche:auch|ciao:hallo|buongiorno:guten Tag|grazie:danke|per favore:bitte|data:Datum|nome:Name|cognome:Nachname|indirizzo:Adresse|via:Straße|città:Stadt|paese:Land|telefono:Telefon|numero:Nummer|importo:Betrag|prezzo:Preis|totale:Gesamt|fattura:Rechnung|pagamento:Zahlung|ordine:Bestellung|cliente:Kunde|contratto:Vertrag|firma:Unterschrift|pagina:Seite|documento:Dokument|giorno:Tag|settimana:Woche|mese:Monat|anno:Jahr|nuovo:neu|buono:gut|grande:groß|piccolo:klein|attenzione:Achtung|pericolo:Gefahr|aiuto:Hilfe|acqua:Wasser|casa:Haus',
+};
+// Deutsch → Englisch: umgekehrtes EN-Wörterbuch (erster Treffer zählt) + Beugungsformen
+const DE_EXTRA = 'die:the|das:the|dem:the|den:the|des:the|eine:a|einen:a|einem:a|einer:an|ist:is|sind:are|wir:we|ihr:you|Sie:you|dass:that|bei:at|vom:from the|zum:to the|zur:to the|im:in the|am:at the|auf:on|oder:or|aber:but|nicht:not|kein:no|keine:no|bitte:please|danke:thanks|mit freundlichen Grüßen:sincerely|sehr geehrte:dear|sehr geehrter:dear|Datum:date|Rechnung:invoice|Betrag:amount|Seite:page|Unterschrift:signature|Kunde:customer|Kundin:customer|Straße:street|Telefon:phone|Gesamtbetrag:total amount|Mehrwertsteuer:VAT|MwSt:VAT|Netto:net|Brutto:gross|Summe:sum|Achtung:attention|Hinweis:note|Hinweise:notes';
+let DICTS = null;
+function dicts() {
+  if (DICTS) return DICTS;
+  const parse = s => { const m = new Map(); s.split('|').forEach(p => { const k = p.indexOf(':'); if (k > 0) { const key = p.slice(0, k).replace(/\\'/g, "'").toLowerCase(); if (!m.has(key)) m.set(key, p.slice(k + 1)); } }); return m; };
+  DICTS = {}; for (const [l, s] of Object.entries(DICT_SRC)) DICTS[l] = parse(s);
+  const de = parse(DE_EXTRA);
+  for (const [en, d] of DICTS.EN) { const k = d.toLowerCase(); if (!de.has(k)) de.set(k, en); }
+  DICTS.DE = de;
+  return DICTS;
+}
+const WORD = /[\p{L}\p{M}'’]+/gu;
+function detectLang(text) {
+  const D = dicts(), ws = (text.toLowerCase().match(WORD) || []);
+  let best = '', score = 0;
+  for (const [l, m] of Object.entries(D)) {
+    const s = ws.reduce((n, w) => n + (m.has(w) ? 1 : 0), 0) + (l === 'DE' && /[äöüß]/.test(text) ? 2 : 0);
+    if (s > score) { score = s; best = l; }
+  }
+  return best;
+}
+/** Wort-für-Wort-Übersetzung mit dem lokalen Wörterbuch. → { text, lang, offline: true } */
+export function offlineTranslate(text, target = 'DE', source = '') {
+  const D = dicts(), tgt = target.split('-')[0];
+  const src = (source || detectLang(text) || '').split('-')[0];
+  if (!src || src === tgt) return { text, lang: src || tgt, offline: true, same: true };
+  let map = null;
+  if (tgt === 'DE' && D[src] && src !== 'DE') map = D[src];
+  else if (tgt === 'EN' && src === 'DE') map = D.DE;
+  if (!map) throw new Error(`Offline nur Deutsch ⇄ Englisch und Französisch/Spanisch/Italienisch → Deutsch`);
+  // Tokens: Wörter + alles dazwischen; Wortgruppen (bis 3 Wörter) zuerst
+  const parts = text.split(/([\p{L}\p{M}'’]+)/u);   // ungerade Indizes = Wörter
+  let out = '', sentenceStart = true;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (i % 2 === 0) { out += p; if (/[.!?:\n]\s*$/.test(p)) sentenceStart = true; continue; }
+    let hit = null, used = 1;
+    for (let n = 3; n >= 2 && !hit; n--) {
+      const seq = [p]; let ok = true;
+      for (let k = 1; k < n; k++) { const sep = parts[i + 2 * k - 1], w = parts[i + 2 * k]; if (!w || !/^[ \t]+$/.test(sep || '')) { ok = false; break; } seq.push(w); }
+      if (ok) { const v = map.get(seq.join(' ').toLowerCase()); if (v) { hit = v; used = n; } }
+    }
+    if (!hit) hit = map.get(p.toLowerCase()) ?? map.get(p.toLowerCase().replace(/['’]s$/, '')) ?? null;
+    let w = hit ?? p;
+    if (hit) {
+      if (p.length > 1 && p === p.toUpperCase() && /\p{Lu}/u.test(p)) w = hit.toUpperCase();
+      else if (sentenceStart || (tgt === 'EN' && hit === 'i')) w = hit.charAt(0).toUpperCase() + hit.slice(1);
+    }
+    out += w; i += (used - 1) * 2; sentenceStart = false;
+  }
+  return { text: out, lang: src, offline: true };
+}
+
+/**
+ * Texte übersetzen: DeepL, wenn der Online-Scan eingerichtet ist – sonst (oder bei Netzfehler)
+ * das lokale Wörterbuch. → [{ text, lang, offline? }] in derselben Reihenfolge
+ */
+export async function translateTexts(texts, target = 'DE', source = '') {
+  if (onlineReady() && navigator.onLine !== false) {
+    try { return await onlineTranslate(texts, target, source); }
+    catch (e) {
+      // Kontingent/Schlüssel-Fehler sind Einrichtungssachen – trotzdem offline helfen, aber Grund behalten
+      console.warn('Online-Übersetzung fehlgeschlagen, nutze Wörterbuch', e);
+      return texts.map(t => ({ ...offlineTranslate(t, target, source), why: e.message }));
+    }
+  }
+  return texts.map(t => offlineTranslate(t, target, source));
+}

@@ -528,3 +528,29 @@ export async function beamLines(canvas) {
     edIdle = setTimeout(releaseEditOcr, 90000);
   }
 }
+
+/**
+ * Wörter mit Position für die Magische Lupe (selber Worker wie „Text ändern“).
+ * → [{ t, conf, line (laufende Nummer), b: [x0, y0, x1, y1] in Canvas-Pixeln }]
+ */
+export async function lensWords(canvas) {
+  const w = await edWorker();
+  try {
+    const { data } = await w.recognize(canvas, {}, { blocks: true, text: false });
+    const out = []; let n = 0;
+    for (const b of data.blocks || []) for (const par of b.paragraphs || []) for (const line of par.lines || []) {
+      n++;
+      for (const x of line.words || []) {
+        const t = (x.text || '').trim();
+        if (!t || x.confidence < 40) continue;
+        const an = (t.match(/[\p{L}\p{N}]/gu) || []).length;
+        if (!an || an < t.length * 0.5) continue;                 // Zeichensalat (Muster, Kanten)
+        out.push({ t, conf: x.confidence, line: n, b: [x.bbox.x0, x.bbox.y0, x.bbox.x1, x.bbox.y1] });
+      }
+    }
+    return out;
+  } finally {
+    clearTimeout(edIdle);
+    edIdle = setTimeout(releaseEditOcr, 90000);
+  }
+}
