@@ -27,9 +27,10 @@ import { isHidden, visibleDocs } from './lock.js';
 import { initFiles, leaveFiles, endSel, selecting, renderFiles, fileTarget, moveDocSheet, ensureIdFolder, idCat, ID_CATS, tagSheet } from './files.js';
 import { initLinks, linksSheet } from './links.js';
 import { renameSheet } from './titles.js';
+import { saveCard } from './savecard.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.79.0';
+export const VERSION = '1.80.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -1155,7 +1156,7 @@ function compressSheet(d) {
           if (b >= a * 0.97) { busy(false); return toast(res.images ? 'Die PDF ist bereits gut komprimiert' : 'Keine Bilder zum Verkleinern gefunden'); }
           const id = await storeResult(d, res.bytes, 'komprimiert', copy);
           busy(false); await renderRecents();
-          toast(`${fmtSize(a)} → ${fmtSize(b)} (−${Math.round((1 - b / a) * 100)} %)`);
+          saveCard({ kind: 'compress', name: d.name, before: a, after: b });
         } catch (e) { console.error(e); busy(false); toast('Komprimieren fehlgeschlagen', true); }
       };
       render();
@@ -1204,8 +1205,9 @@ function protectSheet(d) {
           const tools = await import('./tools.js');
           const out = await tools.encryptPdf(await docBytes(d), pw);
           busy(false);
-          toast('PDF ist geschützt (AES-256)');
-          await shareBytes(out, d.name.replace(/\.pdf$/i, '') + ' (geschützt).pdf');
+          const name = d.name.replace(/\.pdf$/i, '') + ' (geschützt).pdf';
+          saveCard({ kind: 'encrypt', name, getBytes: async () => out });
+          await shareBytes(out, name);
         } catch (e) { console.error(e); busy(false); toast('Verschlüsseln fehlgeschlagen', true); }
       };
       setTimeout(() => p1.focus(), 350);

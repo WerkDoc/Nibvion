@@ -2823,3 +2823,58 @@ canvas.crumbs { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index:
 .mr-card .ml-load { position: static; transform: none; align-self: center; }
 .mr-new { padding: 9px 12px; border-radius: 12px; background: linear-gradient(135deg, #ff5a63, #ff7d57 55%, #ffa04f); color: #fff; font-size: 13.5px; font-weight: 700; box-shadow: 0 4px 12px -4px rgba(255,106,91,.7); }
 @media (prefers-reduced-motion: reduce) { .mlens > *, .ml-text, .ml-load i, .ml-mode, .mrect, .mr-box, .mr-card.pop, .mr-hint { transition: none; animation: none; } }
+
+/* ======================= Smart-Save-Karte (js/savecard.js) ======================= */
+.ssc { position: fixed; left: 50%; top: calc(var(--safe-top) + 10px); z-index: 420; transform: translate(-50%, calc(-100% - 30px)) scale(.96); opacity: 0;
+  display: flex; align-items: center; gap: 12px; width: max-content; min-width: 260px; max-width: min(92vw, 420px); padding: 11px 12px 11px 11px;
+  background: rgba(30,33,38,.88); backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  border: 1px solid var(--line2); border-radius: 20px; box-shadow: 0 14px 40px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.06);
+  color: var(--text); touch-action: none; user-select: none; -webkit-user-select: none;
+  transition: transform .5s var(--spring), opacity .3s ease; }
+.ssc.show { transform: translate(-50%, 0); opacity: 1; }
+.ssc.drag { transition: none; }
+.ssc-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ssc-title { font-size: 14.5px; font-weight: 700; letter-spacing: -.01em; }
+.ssc-name, .ssc-sub { font-size: 12.5px; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ssc-compress .ssc-sub { color: var(--text); font-weight: 650; font-variant-numeric: tabular-nums; }
+.ssc-pct { color: var(--accent); }
+.ssc-sep { color: var(--text3); }
+/* Fortschrittsring (Komprimieren) */
+.ssc-ring { position: relative; width: 44px; height: 44px; flex: none; }
+.ssc-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.ssc-track { fill: none; stroke: var(--line2); stroke-width: 3.5; }
+.ssc-bar { fill: none; stroke: url(#ssc-g); stroke-width: 3.5; stroke-linecap: round; }
+.ssc-ring-ic { position: absolute; inset: 0; display: grid; place-items: center; color: var(--accent); }
+.ssc-ring-ic .ico { width: 18px; height: 18px; }
+/* Siegel (Verschlüsseln / Zusammenführen / Exportieren): rastet mit Feder-Effekt ein */
+.ssc-seal { position: relative; width: 42px; height: 42px; flex: none; display: grid; place-items: center; }
+.ssc-seal-ic { position: relative; width: 40px; height: 40px; border-radius: 50%; background: var(--grad); color: #fff; display: grid; place-items: center;
+  box-shadow: 0 6px 16px rgba(255,106,91,.42), inset 0 1px 0 rgba(255,255,255,.35); transform: scale(.2) rotate(-35deg); opacity: 0; }
+.ssc-seal-ic .ico { width: 20px; height: 20px; }
+.ssc-seal-glow { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--accent); opacity: 0; }
+.ssc.show .ssc-seal-ic { animation: sscSeal .62s cubic-bezier(0.34, 1.56, 0.64, 1) .1s forwards; }
+.ssc.show .ssc-seal-glow { animation: sscGlow .7s ease-out .36s; }
+@keyframes sscSeal { 0% { transform: scale(.2) rotate(-35deg); opacity: 0; } 55% { opacity: 1; } 100% { transform: none; opacity: 1; } }
+@keyframes sscGlow { 0% { transform: scale(.9); opacity: .7; } 100% { transform: scale(1.55); opacity: 0; } }
+.ssc-share { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 8px 13px; border: 0; border-radius: 14px;
+  background: var(--accent-soft); color: var(--accent); font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer;
+  transition: transform .2s var(--spring), opacity .2s; }
+.ssc-share .ico { width: 16px; height: 16px; }
+.ssc-share:active { transform: scale(.93); }
+.ssc-share:disabled { opacity: .55; }
+.desk .ssc { top: 14px; }
+[data-theme="light"] .ssc { background: rgba(255,255,255,.9); box-shadow: 0 14px 40px rgba(20,24,32,.16); }
+@media (prefers-reduced-motion: reduce) {
+  .ssc { transition: opacity .25s ease; }
+  .ssc.show .ssc-seal-ic { animation: none; transform: none; opacity: 1; }
+  .ssc.show .ssc-seal-glow { animation: none; }
+}
+
+/* ======================= Subtle Studio Depth (js/depth.js) =======================
+   Nur sichtbare Seiten bekommen beim schnellen Wischen .lift + Custom Properties; im Ruhezustand
+   gibt es weder Transform noch eigene Ebene. Der tiefere Schatten liegt vorgerendert im ::before und
+   wird nur über opacity eingeblendet (GPU-freundlich, kein Neuzeichnen des Schattens). */
+.page::before { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  box-shadow: 0 22px 48px -6px rgba(0,0,0,.55), 0 8px 18px rgba(0,0,0,.28); opacity: var(--scroll-shadow-opacity, 0); }
+.page.lift { transform: translateY(calc(var(--scroll-lift, 0) * -2px)) scale(calc(1 + var(--scroll-lift, 0) * .004)); }
+[data-theme="light"] .page::before { box-shadow: 0 22px 44px -8px rgba(20,24,32,.32), 0 8px 16px rgba(20,24,32,.14); }

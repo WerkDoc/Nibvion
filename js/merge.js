@@ -6,6 +6,7 @@ import { icon } from './icons.js';
 import { toast, busy, sheet, esc, fmtDate, haptic } from './ui.js';
 import { loadPdf, closePdf, renderThumb, mergePdfs, pagesOp } from './pdfcore.js';
 import { reorderPages } from './idpages.js';
+import { saveCard } from './savecard.js';
 import { moveToTrash, isDeleted } from './trash.js';
 
 let ctx = {};
@@ -167,7 +168,7 @@ async function preview(bytes, docs, keep, finish) {
       const id = await ctx.saveNewDoc(out, name, same && first.folder ? { folder: first.folder, idCat: first.idCat } : {});
       if (!keep) await moveToTrash(docs.map(d => d.id));
       busy(false); close(); finish();
-      toast(keep ? 'Zusammengeführt' : 'Zusammengeführt – Originale im Papierkorb');
+      saveCard({ kind: 'merge', name, sub: keep ? '' : 'Originale im Papierkorb', getBytes: async () => new Uint8Array(await ctx.docBytes(await db.get('docs', id))) });
       ctx.openDoc(id);
     } catch (e) { console.error(e); busy(false); toast('Speichern fehlgeschlagen', true); }
   };
