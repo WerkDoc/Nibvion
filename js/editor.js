@@ -164,7 +164,7 @@ function tabSync() {
 // Aufräumen, bevor ein anderes PDF in den Editor kommt (wie beim Schließen, aber ohne Editor zu)
 async function leaveDoc() {
   await saveNow();
-  E.ocrGen++; ocrQueue = []; releaseEditOcr();
+  E.ocrGen++; ocrQueue = []; releaseEditOcr(); lens?.close();
   if (E.dirtyThumb) await updateThumb();
   toggleScrubber(false);
   E.sel = null; hideSelMenu(); E.tsel = null; hideTselBar(); insp?.reset(); try { window.speechSynthesis?.cancel(); speaking = false; } catch {}
@@ -415,7 +415,7 @@ export async function closeEditorIfOpen() { if (E.open) await closeEditor(); }
 
 async function closeEditor() {
   await saveNow();
-  E.ocrGen++; ocrQueue = []; releaseEditOcr();
+  E.ocrGen++; ocrQueue = []; releaseEditOcr(); lens?.close();
   if (E.dirtyThumb) await updateThumb();
   E.open = false;
   toggleScrubber(false);
@@ -2149,6 +2149,7 @@ function moreSheet() {
         <button class="row" data-a="measure"><span class="row-ic c-orange">${icon('ruler')}</span><span class="row-main"><span class="row-title">Messen & Maßstab</span><span class="row-sub">Strecken, Umfang & Flächen · Maßstab ${scaleName(scaleFor(currentPage()))}</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="view"><span class="row-ic c-orange">${icon('pages')}</span><span class="row-main"><span class="row-title">Seitenansicht</span><span class="row-sub">${{ single: 'Einzelseite', flip: 'Buch-Umblättern (3D)' }[settings.get('viewMode')] || 'Endlos-Scrollen'} · umschalten</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="reader"><span class="row-ic c-teal">${icon('book')}</span><span class="row-main"><span class="row-title">Lesemodus</span><span class="row-sub">Fließtext fürs Handy · Schriftgröße & Farben</span></span>${icon('chevronRight')}</button>
+        <button class="row" data-a="lens"><span class="row-ic c-orange">${icon('translate')}</span><span class="row-main"><span class="row-title">Magische Lupe (OCR & Übersetzen)</span><span class="row-sub">${lens ? 'Eingeschaltet · antippen zum Ausschalten' : 'Glas über die Seite ziehen – Text lesen & übersetzen'}</span></span><span class="row-end">${lens ? icon('check') : ''}</span></button>
         <button class="row" data-a="spotlight"><span class="row-ic c-orange">${icon('spotlight')}</span><span class="row-main"><span class="row-title">Kernaussagen-Spotlight</span><span class="row-sub">Wichtige Sätze leuchten, Füllsätze verschwimmen · offline</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="lightbox"><span class="row-ic c-amber">${icon('lightbox')}</span><span class="row-main"><span class="row-title">Leuchttisch</span><span class="row-sub">Seiten frei auslegen, vergleichen & neu sammeln</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="explode"><span class="row-ic c-violet">${icon('layers')}</span><span class="row-main"><span class="row-title">3D-Ebenen-Explosion</span><span class="row-sub">Seite in Hintergrund, Bilder, Text, Vektoren & Stempel zerlegen</span></span>${icon('chevronRight')}</button>
@@ -2178,6 +2179,7 @@ function moreSheet() {
         if (a === 'present') return present();
         if (a === 'explode') return explode();
         if (a === 'fold3d') return fold3d();
+        if (a === 'lens') return toggleLens();
         if (a === 'spotlight') return spotlight();
         if (a === 'lightbox') return lightboxHere();
         if (a === 'reader') return reader();
@@ -2320,6 +2322,26 @@ async function explode() {
     });
   } catch (e) { console.error(e); toast('3D-Ansicht konnte nicht geöffnet werden', true); }
   finally { E.hidden = false; if (E.open) rerenderVisible(); }
+}
+
+// ======================= Magische Lupe (OCR & Übersetzen) =======================
+let lens = null;
+async function toggleLens(on = !lens) {
+  if (!on) { lens?.close(); return; }
+  if (lens || !E.pdf) return;
+  E.sel = null; hideSelMenu(); clearTsel();
+  try {
+    const { magicLens } = await import('./magiclens.js');
+    if (!E.open || lens) return;
+    const me = lens = magicLens({
+      host: $('editor'), scroller: $('ed-scroll'),
+      pages: () => E.pages, infos: () => E.infos,
+      loadText: i => loadText(i),
+      pdfPage: i => E.pdf.getPage(i + 1),
+      onClose: () => { if (lens === me) lens = null; },
+    });
+    haptic();
+  } catch (e) { console.error(e); toast('Lupe konnte nicht geöffnet werden', true); }
 }
 
 // ======================= 3D-Falt-Simulator =======================
