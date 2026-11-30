@@ -30,7 +30,7 @@ import { renameSheet } from './titles.js';
 import { saveCard } from './savecard.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.80.0';
+export const VERSION = '1.81.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
