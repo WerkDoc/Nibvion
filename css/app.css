@@ -2770,7 +2770,6 @@ canvas.crumbs { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index:
 .mlens.bar-up .ml-bar { top: auto; bottom: calc(100% + 12px); }
 .ml-seg { display: flex; background: rgba(255,255,255,.08); border-radius: 11px; padding: 2px; }
 .ml-seg button { padding: 6px 9px; border-radius: 9px; font-size: 12.5px; font-weight: 650; color: rgba(255,255,255,.7); transition: background .2s, color .2s; }
-.ml-seg button.on { background: linear-gradient(135deg, #ff5a63, #ff7d57 55%, #ffa04f); color: #fff; box-shadow: 0 2px 8px -2px rgba(255,106,91,.7); }
 .ml-lang { position: relative; display: grid; place-items: center; min-width: 40px; height: 30px; padding: 0 8px; border-radius: 10px; background: rgba(255,255,255,.1); color: #fff; font-size: 12.5px; font-weight: 750; letter-spacing: .03em; }
 .ml-lang span::after { content: ' ▾'; font-size: 9px; opacity: .7; }
 .ml-lang select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; }
@@ -2778,4 +2777,41 @@ canvas.crumbs { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index:
 .ml-copy svg { width: 17px; height: 17px; }
 .ml-copy:disabled { opacity: .4; }
 .ml-copy:active, .ml-lang:active { transform: scale(.93); }
-@media (prefers-reduced-motion: reduce) { .mlens > *, .ml-text, .ml-load i { transition: none; animation: none; } }
+/* Modus-Umschalter Lupe / Rechteck */
+.mlens.off { display: none; }
+.ml-mode { position: absolute; left: 50%; top: 10px; z-index: 9; display: flex; align-items: center; gap: 6px; padding: 4px; border-radius: 18px; background: rgba(28,31,35,.9); backdrop-filter: blur(16px) saturate(1.5); -webkit-backdrop-filter: blur(16px) saturate(1.5); box-shadow: 0 0 0 1px rgba(255,106,91,.45), 0 10px 26px -6px rgba(0,0,0,.5); transform: translate(-50%, -8px); opacity: 0; transition: opacity .25s var(--ease), transform .35s var(--spring); touch-action: manipulation; white-space: nowrap; }
+.ml-mode.in { opacity: 1; transform: translate(-50%, 0); }
+.ml-mode.out { opacity: 0; transform: translate(-50%, -8px); transition-duration: .2s; }
+.mm-seg { display: flex; background: rgba(255,255,255,.08); border-radius: 14px; padding: 2px; }
+.mm-seg button { display: flex; align-items: center; gap: 5px; padding: 6px 11px; border-radius: 12px; font-size: 12.5px; font-weight: 650; color: rgba(255,255,255,.7); transition: background .25s var(--ease), color .2s; }
+.mm-seg button svg { width: 15px; height: 15px; }
+.mm-seg button.on, .ml-seg button.on { background: linear-gradient(135deg, #ff5a63, #ff7d57 55%, #ffa04f); color: #fff; box-shadow: 0 2px 8px -2px rgba(255,106,91,.7); }
+.mm-rect { width: 14px; height: 10px; border: 1.8px dashed currentColor; border-radius: 2.5px; }
+.mm-x { width: 0; height: 30px; overflow: hidden; border-radius: 50%; display: grid; place-items: center; background: #2b2f38; color: #fff; font-size: 13px; font-weight: 700; opacity: 0; margin-left: -6px; transition: width .25s var(--ease), opacity .2s, margin .25s var(--ease); }
+.ml-mode.rect .mm-x { width: 30px; opacity: 1; margin-left: 0; box-shadow: 0 0 0 2px #ff6a5b; }
+.mm-x:active, .mm-seg button:active, .mr-new:active, .mr-x:active { transform: scale(.93); }
+/* Rechteck aufziehen */
+.mrect { position: absolute; z-index: 7; touch-action: none; cursor: crosshair; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; animation: mrBox .25s var(--ease) both; }
+.mrect[hidden] { display: none; }
+.mrect.out { opacity: 0; transition: opacity .2s; }
+.mr-hint { position: absolute; left: 0; right: 0; bottom: 22px; width: max-content; max-width: calc(100% - 32px); margin: 0 auto; padding: 9px 16px; border-radius: 16px; background: rgba(28,31,35,.86); color: #fff; font-size: 13px; font-weight: 650; text-align: center; pointer-events: none; box-shadow: 0 8px 22px -6px rgba(0,0,0,.5); animation: mlTxt .3s var(--ease) both; white-space: nowrap; }
+.mr-hint small { display: block; margin-top: 2px; font-size: 11px; font-weight: 600; opacity: .6; }
+.mr-hint[hidden] { display: none; }
+.mr-box { position: absolute; left: 0; top: 0; border: 2px dashed #ff6a5b; border-radius: 6px; background: rgba(255,125,87,.14); box-shadow: 0 0 0 1px rgba(255,255,255,.55), 0 0 22px -4px rgba(255,106,91,.65); pointer-events: none; will-change: transform; animation: mrBox .25s var(--ease) both; }
+.mr-box[hidden] { display: none; }
+.mrect.drawing .mr-box { background: rgba(255,125,87,.2); animation: mrDash .6s linear infinite; }
+@keyframes mrBox { from { opacity: 0; } to { opacity: 1; } }
+@keyframes mrDash { 50% { border-color: #ffa04f; } }
+.mr-card { position: absolute; left: 0; top: 0; max-width: calc(100% - 16px); display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: 18px; background: rgba(28,31,35,.94); backdrop-filter: blur(18px) saturate(1.5); -webkit-backdrop-filter: blur(18px) saturate(1.5); box-shadow: 0 0 0 1px rgba(255,106,91,.45), 0 16px 36px -8px rgba(0,0,0,.6); color: #fff; cursor: auto; touch-action: manipulation; will-change: transform; }
+.mr-card[hidden] { display: none; }
+.mr-card.pop { animation: mrPop .3s var(--spring) both; }
+@keyframes mrPop { from { opacity: 0; scale: .94; } to { opacity: 1; scale: 1; } }
+.mr-head { display: flex; align-items: center; gap: 6px; }
+.mr-head .ml-seg { margin-right: auto; }
+.mr-x { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.1); color: #fff; font-size: 13px; font-weight: 700; flex: none; }
+.mr-out { max-height: min(38vh, 260px); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; padding: 10px 12px; border-radius: 12px; background: rgba(250,250,248,.94); color: #171a21; font-size: 14.5px; line-height: 1.4; font-weight: 550; -webkit-user-select: text; user-select: text; }
+.mr-out:empty { display: none; }
+.mr-msg { color: #5b606b; font-weight: 600; font-size: 13.5px; }
+.mr-card .ml-load { position: static; transform: none; align-self: center; }
+.mr-new { padding: 9px 12px; border-radius: 12px; background: linear-gradient(135deg, #ff5a63, #ff7d57 55%, #ffa04f); color: #fff; font-size: 13.5px; font-weight: 700; box-shadow: 0 4px 12px -4px rgba(255,106,91,.7); }
+@media (prefers-reduced-motion: reduce) { .mlens > *, .ml-text, .ml-load i, .ml-mode, .mrect, .mr-box, .mr-card.pop, .mr-hint { transition: none; animation: none; } }
