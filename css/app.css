@@ -2885,3 +2885,24 @@ canvas.crumbs { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index:
   box-shadow: 0 22px 48px -6px rgba(0,0,0,.55), 0 8px 18px rgba(0,0,0,.28); opacity: var(--scroll-shadow-opacity, 0); }
 .page.lift { transform: translateY(calc(var(--scroll-lift, 0) * -2px)) scale(calc(1 + var(--scroll-lift, 0) * .004)); }
 [data-theme="light"] .page::before { box-shadow: 0 22px 44px -8px rgba(20,24,32,.32), 0 8px 16px rgba(20,24,32,.14); }
+
+/* ---------- Präzisionslupe über dem Daumen (js/touchloupe.js) ---------- */
+.tl-loupe { position: fixed; left: 0; top: 0; z-index: 60; width: 116px; height: 116px; pointer-events: none; transform: translate3d(-300px,-300px,0); will-change: transform; contain: layout style size; }
+.tl-lens { width: 100%; height: 100%; border-radius: 50%; overflow: hidden; background: #fff; opacity: 0; transform: scale(.55); transform-origin: 50% 100%;
+  box-shadow: 0 0 0 2.5px #ff6a5b, 0 0 0 4px rgba(255,160,79,.45), 0 16px 34px rgba(0,0,0,.42), 0 3px 8px rgba(0,0,0,.25);
+  transition: opacity .16s ease, transform .3s var(--spring-pop, cubic-bezier(.34,1.56,.64,1)); }
+.tl-loupe.on .tl-lens { opacity: 1; transform: none; }
+.tl-lens canvas { width: 100%; height: 100%; display: block; }
+@media (prefers-reduced-motion: reduce) { .tl-lens { transform: none; transition: opacity .12s linear; } }
+
+/* ---------- „Zurück zur Lesestelle“ (js/backpill.js) ---------- */
+.back-pill { position: absolute; left: 50%; bottom: calc(var(--safe-bottom) + 70px); z-index: 8; display: flex; align-items: center; gap: 5px; padding: 9px 15px 9px 10px; border-radius: 20px;
+  background: var(--glass); backdrop-filter: blur(20px) saturate(1.6); -webkit-backdrop-filter: blur(20px) saturate(1.6); border: 1px solid var(--line2); box-shadow: var(--shadow);
+  color: var(--text, inherit); font-size: 14px; font-weight: 650; white-space: nowrap;
+  opacity: 0; transform: translate3d(-50%, 18px, 0) scale(.94); transition: opacity .25s var(--ease), transform var(--spring-pop-ms, .42s) var(--spring-pop, var(--spring)); pointer-events: none; }
+.back-pill.show { opacity: 1; transform: translate3d(-50%, 0, 0); pointer-events: auto; }
+.back-pill:active { transform: translate3d(-50%, 0, 0) scale(.95); }
+.back-pill .ico { width: 17px; height: 17px; color: var(--accent); stroke-width: 2.4; }
+.back-pill.bump { animation: bpBump .38s var(--ease); }
+@keyframes bpBump { 40% { transform: translate3d(-50%, -3px, 0) scale(1.05); } }
+@media (prefers-reduced-motion: reduce) { .back-pill { transition: opacity .15s; transform: translate3d(-50%, 0, 0); } .back-pill.bump { animation: none; } }
