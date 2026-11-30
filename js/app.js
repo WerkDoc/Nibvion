@@ -29,7 +29,7 @@ import { initLinks, linksSheet } from './links.js';
 import { renameSheet } from './titles.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.76.0';
+export const VERSION = '1.77.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -329,7 +329,7 @@ const TOOL_GROUPS = [
     { id: 'merge', label: 'PDFs zusammenfügen', sub: 'Mehrere PDFs zu einem', icon: 'merge', c: 'c-orange' },
     { id: 'split', label: 'PDF aufteilen', sub: 'Seiten als eigene PDFs speichern', icon: 'split', c: 'c-teal' },
     { id: 'compare', label: 'PDFs vergleichen', sub: 'Zwei Versionen Seite für Seite – Unterschiede markiert', icon: 'compare', c: 'c-orange' },
-    { id: 'fold3d', label: '3D-Falt-Simulator', sub: 'Flyer, Falzblätter & Klappkarten vor dem Druck in 3D falten & prüfen', icon: 'foldSheet', c: 'c-orange' },
+    { id: 'fold3d', label: '3D-Falt-Simulator', sub: 'Flyer, Klappkarten & Briefe (DIN lang, C5, C6) in 3D falten & Umschlag-Fenster prüfen', icon: 'foldSheet', c: 'c-orange' },
     { id: 'blank', label: 'Leeres PDF & Notizpapier', sub: 'Blanko, liniert, kariert, Punktraster, Noten, Cornell – A4/A5', icon: 'filePlus', c: 'c-gray' },
   ] },
   { title: 'Konvertieren', items: [
@@ -384,7 +384,7 @@ const TOOL_KEYS = {
   img2pdf: 'bilder fotos jpg png heic screenshot pdf', collage: 'collage fotos magazin raster polaroid', merge: 'zusammenfügen verbinden kombinieren mehrere',
   split: 'aufteilen trennen extrahieren einzelne seiten', compare: 'vergleichen unterschied version änderungen', blank: 'leer neu notizpapier liniert kariert noten',
   pdf2img: 'bilder jpg png exportieren foto', word: 'word docx doc office', excel: 'excel xlsx xls csv tabelle office', ppt: 'powerpoint pptx präsentation folien office',
-  fold3d: 'falten falz flyer faltblatt klappkarte wickelfalz tri-fold leporello zickzack altarfalz fensterfalz druck vorschau 3d karte',
+  fold3d: 'brief briefumschlag umschlag fenster din 5008 dl c5 c6 kreuzfalz z-falz falten falz flyer faltblatt klappkarte wickelfalz tri-fold leporello zickzack altarfalz fensterfalz druck vorschau 3d karte',
   flipbook: 'flipbook html blättern magazin 3d', gif: 'gif animation slideshow', pdf2word: 'word docx bearbeitbar umwandeln', translate: 'übersetzen sprache englisch deepl',
   pdf2excel: 'excel xlsx tabelle umwandeln', ocr: 'ocr texterkennung durchsuchbar scan kopieren', text: 'text kopieren txt extrahieren auslesen',
   compress: 'komprimieren verkleinern kleiner größe mb email', wm: 'wasserzeichen vertraulich kopie entwurf', redact: 'schwärzen zensieren datenschutz entfernen',
@@ -539,7 +539,7 @@ function runTool(id) {
     case 'lightbox': return docPicker('Leuchttisch', 'Die Seiten werden auf einem beleuchteten Tisch ausgebreitet. Mit „+ PDF“ legst du Seiten aus weiteren PDFs dazu.', d => lazyTool('./lightbox.js', 'lightboxTool', d));
     case 'merge': return mergeSheet();
     case 'translate': return translateTool();
-    case 'fold3d': return docPicker('3D-Falt-Simulator', 'Seite 1 wird die Außenseite, Seite 2 die Innenseite. Wähle Klappkarte, Wickelfalz, Zickzack oder Altarfalz und prüfe den gefalteten Flyer von allen Seiten – vor dem Drucken.', d => lazyTool('./fold3d.js', 'foldTool', d));
+    case 'fold3d': return docPicker('3D-Falt-Simulator', 'Seite 1 wird die Außenseite, Seite 2 die Innenseite. Wähle Klappkarte, Wickelfalz, Zickzack, Altarfalz oder eine Brief-Falzung (DIN lang, C5, C6) und prüfe das gefaltete Blatt von allen Seiten – mit Briefumschlag-Fenster-Check für die Adresse.', d => lazyTool('./fold3d.js', 'foldTool', d));
     case 'blank': return newBlank();
     case 'pdf2img': return pdfToImages();
     case 'flipbook': return docPicker('Als 3D-Flipbook exportieren', 'Die PDF wird zu einer einzigen .html-Datei, die man im Browser wie ein Magazin durchblättert – mit 3D-Umblättern, Zoom und Blättersound.', flipbookDoc);

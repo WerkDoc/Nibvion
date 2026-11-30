@@ -2699,8 +2699,32 @@ canvas.crumbs { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index:
 .fold-btns button .ico { width: 18px; height: 18px; color: #ff9a5c; }
 .fold-btns button:active { transform: scale(.94); background: rgba(255,255,255,.16); }
 @media (max-width: 360px) { .fold-btns button span { font-size: 12px; } }
+.fold-envrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 9px; }
+.fold-envrow[hidden] { display: none; }
+.fold-envrow small { min-width: 0; line-height: 1.25; font-size: 11px; font-weight: 600; color: rgba(255,255,255,.5); text-align: right; }
+.fold-envbtn { flex: none; white-space: nowrap; display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 6px 0 10px; border-radius: 12px; background: rgba(255,255,255,.08); font-size: 13px; font-weight: 600; color: rgba(255,255,255,.75); transition: background .2s, color .2s, transform .18s var(--spring); }
+.fold-envbtn .ico { width: 18px; height: 18px; color: #ff9a5c; }
+.fold-envbtn:active { transform: scale(.95); }
+.fold-sw { position: relative; width: 30px; height: 18px; border-radius: 9px; background: rgba(255,255,255,.18); transition: background .25s; }
+.fold-sw::after { content: ''; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); transition: transform .25s var(--spring); }
+.fold-envbtn.on { background: linear-gradient(135deg, rgba(255,122,92,.26), rgba(255,170,51,.16)); color: #fff; }
+.fold-envbtn.on .fold-sw { background: linear-gradient(135deg, #ff7a5c, #ffaa33); }
+.fold-envbtn.on .fold-sw::after { transform: translateX(12px); }
+.fold-env { position: absolute; left: 0; top: 0; pointer-events: none; backface-visibility: hidden; -webkit-backface-visibility: hidden; opacity: 0; transition: opacity .45s var(--ease); }
+.fold.env-show .fold-env { opacity: 1; }
+.fold-env svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.fold-env-p { fill: rgba(236,232,224,.8); stroke: rgba(0,0,0,.22); stroke-width: .4; }
+.fold-env-w { fill: rgba(255,255,255,.06); stroke: #ff8a3d; stroke-width: .8; stroke-dasharray: 2.4 1.6; }
+.fold-env-l { fill: none; stroke: rgba(0,0,0,.2); stroke-width: .5; }
+.fold-env text { font: 600 4.2px -apple-system, system-ui, sans-serif; fill: rgba(40,40,46,.55); }
+.fold-check { position: absolute; left: 50%; bottom: 12px; max-width: calc(100% - 32px); transform: translate(-50%, 8px); padding: 7px 13px; border-radius: 14px; background: rgba(0,0,0,.5); font-size: 12.5px; font-weight: 600; color: #fff; text-align: center; pointer-events: none; opacity: 0; transition: opacity .35s, transform .35s var(--spring); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.fold.env-show .fold-check { opacity: 1; transform: translate(-50%, 0); }
+.fold-check.ok { box-shadow: inset 0 0 0 1px rgba(76,217,100,.7); }
+.fold-check.ok::before { content: '✓ '; color: #4cd964; }
+.fold-check.warn { box-shadow: inset 0 0 0 1px rgba(255,138,61,.85); }
+.fold-check.warn::before { content: '⚠︎ '; color: #ff9a5c; }
 @media (prefers-reduced-motion: reduce) {
-  .fold, .fold-panel, .fold-f, .fold-hint, .fold-types button, .fold-btns button { transition: none !important; }
+  .fold, .fold-panel, .fold-f, .fold-hint, .fold-types button, .fold-btns button, .fold-env, .fold-check, .fold-envbtn, .fold-sw, .fold-sw::after { transition: none !important; }
 }
 
 /* ===== Magische Lupe (OCR & Übersetzen) ===== */

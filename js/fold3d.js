@@ -11,6 +11,11 @@
 // Papierdicke: Jedes Kind wird beim Einklappen um m·ε zur Innenseite des Elternteils versetzt
 // (m = Anzahl der Lagen, die dazwischen liegen) → kein Flackern bei deckungsgleichen Lagen.
 //
+// Brief-Presets (DIN 5008, A4 hoch): Falzmarken bei 105/210 mm (Form B), Adressfeld bleibt außen.
+// „Briefumschlag-Fenster“ legt im gefalteten Zustand einen halbtransparenten Umschlag mit
+// Sichtfenster (DIN 680, Richtwerte) über das Paket und prüft per PDF-Text, ob die Adresse passt.
+// Kreuzfalz (C6) hat zwei senkrechte Falzrichtungen → eigene Kinematik mit DOMMatrix.
+//
 // foldView({ pdf, name }) → Promise (wird beim Schließen erfüllt)
 
 import { icon } from './icons.js';
@@ -39,8 +44,31 @@ const TYPES = {
     hinges: [{ s: 1, m: 1, r: [0, 0.9] }, null, { s: 1, m: 0, r: [0, 0], fixed: true }, { s: 1, m: 1, r: [0.1, 1] }],
     flip: true,   // Titel = Flügel-Außenseiten → von der Gegenseite betrachten
   },
+  // ---- Briefe (immer waagerechte Falze, oberes Feld mit Adresse = Anker, liegt außen) ----
+  // mm = Feldhöhen von oben (Rest = letztes Feld), env = Umschlag
+  dlRoll: {
+    name: 'DIN lang', sub: 'Wickelfalz · DL / C6/5', mm: [105, 105], anchor: 0, letter: 'DL',
+    // unteres Drittel klappt zuerst nach innen, dann legt sich alles hinter das Adressfeld
+    hinges: [null, { s: 1, m: 2, r: [0.42, 1] }, { s: 1, m: 1, r: [0, 0.55] }],
+  },
+  dlZ: {
+    name: 'DIN lang', sub: 'Z-Falz · DL / C6/5', mm: [105, 105], anchor: 0, letter: 'DL',
+    hinges: [null, { s: 1, m: 1, r: [0.3, 1] }, { s: -1, m: 1, r: [0, 0.7] }],
+  },
+  c5: {
+    name: 'DIN C5', sub: 'Halbfalz · Brief', mm: [148.5], anchor: 0, letter: 'C5',
+    hinges: [null, { s: 1, m: 1, r: [0, 1] }],
+  },
+  c6: { name: 'DIN C6', sub: 'Kreuzfalz · Brief', cross: true, anchor: 0, letter: 'C6' },
 };
-const ORDER = ['half', 'roll', 'zigzag', 'gate'];
+const ORDER = ['half', 'roll', 'zigzag', 'gate', 'dlRoll', 'dlZ', 'c5', 'c6'];
+// Umschläge in mm; Fenster 90 × 45 mm, 20 mm von links (DIN 680, Richtwerte). Paket liegt mittig.
+const ENV = {
+  DL: { label: 'DL · 220 × 110 mm', w: 220, h: 110, win: { x: 20, y: 50, w: 90, h: 45 } },
+  C5: { label: 'C5 · 229 × 162 mm', w: 229, h: 162, win: { x: 20, y: 52, w: 90, h: 45 } },
+  C6: { label: 'C6 hoch · 114 × 162 mm', w: 114, h: 162, win: { x: 20, y: 52, w: 90, h: 45 } },
+};
+const PT = 25.4 / 72;                    // PDF-Punkt → mm
 const EPS = 1.1;                         // Papierdicke in px
 const LIGHT = norm3([-0.38, -0.55, 0.74]);
 const deg = Math.PI / 180;
@@ -76,6 +104,9 @@ export async function foldView({ pdf, name = '' }) {
   const v1 = p1.getViewport({ scale: 1 });
   const ratio = v1.width / v1.height;      // Breite/Höhe des offenen Blatts
   const hasBack = pdf.numPages >= 2;
+  const pageMM = { w: v1.width * PT, h: v1.height * PT };
+  const isA4 = Math.abs(pageMM.w - 210) < 4 && Math.abs(pageMM.h - 297) < 4;
+  let envOn = settings.get('foldEnv') !== false;
 
   let type = TYPES[settings.get('foldType')] ? settings.get('foldType') : 'half';
   let vert = settings.get('foldVert');
@@ -94,9 +125,14 @@ export async function foldView({ pdf, name = '' }) {
       <div class="fold-cam"><div class="fold-sheet"></div></div>
       <div class="xpl-load"><span class="xpl-spin"></span>Seiten werden vorbereitet …</div>
       <div class="fold-hint">Zum Drehen wischen · Doppeltippen = Ansicht zurücksetzen</div>
+      <div class="fold-check" data-check aria-live="polite"></div>
     </div>
     <div class="fold-panel">
       <div class="fold-types no-swipe">${ORDER.map(k => `<button data-type="${k}" class="${k === type ? 'on' : ''}"><span class="fold-ti">${typeIcon(k)}</span><b>${TYPES[k].name}</b><small>${TYPES[k].sub}</small></button>`).join('')}</div>
+      <div class="fold-envrow" data-envrow hidden>
+        <button class="fold-envbtn" data-env aria-pressed="false">${icon('mail')}<span>Briefumschlag-Fenster</span><i class="fold-sw"></i></button>
+        <small data-envinfo></small>
+      </div>
       <div class="fold-orient" data-orient>
         <span>Klapprichtung</span>
         <div class="seg"><button data-v="0">Links/Rechts</button><button data-v="1">Oben/Unten</button></div>
@@ -120,6 +156,8 @@ export async function foldView({ pdf, name = '' }) {
   const $ = s => el.querySelector(s);
   const stage = $('.fold-stage'), cam = $('.fold-cam'), sheetEl = $('.fold-sheet'), floor = $('.fold-floor');
   const slider = $('[data-p]'), pct = $('[data-pct]'), orientRow = $('[data-orient]');
+  const envRow = $('[data-envrow]'), envBtn = $('[data-env]'), envInfo = $('[data-envinfo]'), checkEl = $('[data-check]');
+  let envEls = null, envShown = false;
 
   // ---- Zustand ----
   const S = {
@@ -134,11 +172,15 @@ export async function foldView({ pdf, name = '' }) {
   function build() {
     const T = TYPES[type];
     el.classList.toggle('v', isVert());
-    orientRow.hidden = !T.orient;
+    orientRow.hidden = !T.orient || !!T.letter;
     orientRow.querySelectorAll('button').forEach(b => b.classList.toggle('on', (b.dataset.v === '1') === vert));
+    envRow.hidden = !T.letter;
+    if (T.letter) envInfo.textContent = ENV[T.letter].label;
     sheetEl.innerHTML = '';
+    envEls = null; envShown = false; el.classList.remove('env-show');
+    if (T.cross) { buildCross(); return; }
     let acc = 0;
-    S.panels = T.widths.map((w, i) => {
+    S.panels = widthsOf(T).map((w, i) => {
       const pn = document.createElement('div');
       pn.className = 'fold-pn';
       pn.innerHTML = `<div class="fold-f front"><i class="fold-sh"></i><i class="fold-cr a"></i><i class="fold-cr b"></i></div>
@@ -154,12 +196,81 @@ export async function foldView({ pdf, name = '' }) {
       acc += w;
       return P;
     });
+    if (T.letter) buildEnv();
     layout(); paintTextures();
   }
-  const isVert = () => !!TYPES[type].orient && vert;
+  const isVert = () => !!TYPES[type].letter || (!!TYPES[type].orient && vert);
+  // Feldbreiten (Anteile der Blattlänge); Brief-Presets in mm ab Oberkante
+  function widthsOf(T) {
+    if (!T.mm) return T.widths;
+    const f = T.mm.map(x => x / pageMM.h);
+    return [...f, Math.max(0.05, 1 - f.reduce((a, b) => a + b, 0))];
+  }
+  const panelHTML = () => `<div class="fold-f front"><i class="fold-sh"></i><i class="fold-cr a"></i><i class="fold-cr b"></i></div>
+        <div class="fold-f back${tex.back ? '' : ' blank'}"><i class="fold-sh"></i><i class="fold-cr a"></i><i class="fold-cr b"></i></div>`;
+
+  // Kreuzfalz: 4 Viertel (OL = Anker mit Adressfeld). Erst untere Hälfte nach hinten, dann rechte Hälfte nach hinten.
+  function buildCross() {
+    S.panels = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([c, r]) => {
+      const pn = document.createElement('div');
+      pn.className = 'fold-pn';
+      pn.innerHTML = panelHTML();
+      sheetEl.appendChild(pn);
+      const P = { el: pn, c, r, w: 0.5, front: pn.querySelector('.front'), back: pn.querySelector('.back'), f: 0 };
+      P.sh = [P.front.querySelector('.fold-sh'), P.back.querySelector('.fold-sh')];
+      for (const x of pn.querySelectorAll('.fold-cr')) x.remove();
+      return P;
+    });
+    buildEnv();
+    layout(); paintTextures();
+  }
+
+  // ---- Briefumschlag (Vorderseite mit Fenster, Rückseite mit Klappe) ----
+  function buildEnv() {
+    const E = ENV[TYPES[type].letter];
+    const { x, y, w, h } = E.win;
+    const r = Math.min(E.w, E.h) * 0.02;
+    const front = document.createElement('div'), back = document.createElement('div');
+    front.className = 'fold-env front'; back.className = 'fold-env back';
+    front.innerHTML = `<svg viewBox="0 0 ${E.w} ${E.h}" preserveAspectRatio="none" aria-hidden="true">
+      <path fill-rule="evenodd" class="fold-env-p" d="M${r} 0H${E.w - r}Q${E.w} 0 ${E.w} ${r}V${E.h - r}Q${E.w} ${E.h} ${E.w - r} ${E.h}H${r}Q0 ${E.h} 0 ${E.h - r}V${r}Q0 0 ${r} 0Z M${x + 3} ${y}H${x + w - 3}Q${x + w} ${y} ${x + w} ${y + 3}V${y + h - 3}Q${x + w} ${y + h} ${x + w - 3} ${y + h}H${x + 3}Q${x} ${y + h} ${x} ${y + h - 3}V${y + 3}Q${x} ${y} ${x + 3} ${y}Z"/>
+      <rect class="fold-env-w" x="${x}" y="${y}" width="${w}" height="${h}" rx="3"/>
+      <text x="${E.w - 6}" y="${E.h - 6}" text-anchor="end">${E.label}</text></svg>`;
+    back.innerHTML = `<svg viewBox="0 0 ${E.w} ${E.h}" preserveAspectRatio="none" aria-hidden="true">
+      <rect class="fold-env-p" width="${E.w}" height="${E.h}" rx="${r}"/>
+      <path class="fold-env-l" d="M0 0L${E.w / 2} ${E.h * 0.55}L${E.w} 0M0 ${E.h}L${E.w * 0.42} ${E.h * 0.5}M${E.w} ${E.h}L${E.w * 0.58} ${E.h * 0.5}"/></svg>`;
+    sheetEl.append(front, back);
+    envEls = { front, back, E };
+  }
+  function layoutEnv() {
+    if (!envEls) return;
+    const T = TYPES[type], { E } = envEls, k = S.base / pageMM.h;    // px je mm
+    const pw = T.cross ? pageMM.w / 2 : pageMM.w;                    // Paket = Ankerfeld oben links
+    const ph = T.cross ? pageMM.h / 2 : widthsOf(T)[0] * pageMM.h;
+    const ox = (E.w - pw) / 2, oy = (E.h - ph) / 2;
+    const layers = S.panels.length;
+    for (const [e, z, rot] of [[envEls.front, EPS * 1.6, ''], [envEls.back, -EPS * (layers + 0.6), ' rotateX(180deg)']]) {
+      e.style.width = E.w * k + 'px'; e.style.height = E.h * k + 'px';
+      e.style.transform = `translate3d(${(-ox * k).toFixed(2)}px,${(-oy * k).toFixed(2)}px,${z.toFixed(2)}px)${rot}`;
+    }
+    // Fenster in Blatt-Koordinaten (mm ab oben links)
+    envEls.win = { x: E.win.x - ox, y: E.win.y - oy, w: E.win.w, h: E.win.h };
+  }
 
   // Ausschnitt der Seiten-Textur je Segment (Prozentwerte → unabhängig von der Pixelgröße)
   function paintTextures() {
+    if (TYPES[type].cross) {
+      for (const P of S.panels) {
+        for (const [f, url, row] of [[P.front, tex.front, P.r], [P.back, tex.back, 1 - P.r]]) {
+          if (!url) { f.style.backgroundImage = ''; continue; }
+          f.style.backgroundImage = `url("${url}")`;
+          f.style.backgroundSize = '200% 200%';
+          f.style.backgroundPosition = `${P.c * 100}% ${row * 100}%`;
+        }
+        P.back.classList.toggle('blank', !tex.back);
+      }
+      return;
+    }
     const v = isVert();
     for (const P of S.panels) {
       const span = 1 - P.w;
@@ -184,7 +295,14 @@ export async function foldView({ pdf, name = '' }) {
     S.W = 1; S.H = v ? ratio : 1 / ratio;    // H = Ausdehnung quer zur Achse
     // Größte Ansicht = komplett gefaltet; offen wird per Kamera-Skalierung verkleinert (bleibt scharf)
     S.fitW = r.width; S.fitH = r.height;
-    const maxW = Math.max(...TYPES[type].widths);
+    if (TYPES[type].cross) {
+      const aW = r.width * 0.84, aH = r.height * 0.7;
+      S.base = Math.min(aW / (ratio / 2), aH / 0.5);
+      S.minScale = Math.min(aW / ratio, aH) / S.base;
+      for (const P of S.panels) { P.el.style.width = ratio / 2 * S.base + 'px'; P.el.style.height = 0.5 * S.base + 'px'; }
+      layoutEnv(); render(); return;
+    }
+    const maxW = Math.max(...widthsOf(TYPES[type]));
     S.base = fitFor(maxW, 0, r);
     S.minScale = fitFor(1, 0, r) / S.base;
     for (const P of S.panels) {
@@ -192,7 +310,7 @@ export async function foldView({ pdf, name = '' }) {
       P.el.style.width = (v ? cross : len) + 'px';
       P.el.style.height = (v ? len : cross) + 'px';
     }
-    render();
+    layoutEnv(); render();
   }
   // Maßstab, damit ein Objekt mit Ausdehnung ext (entlang u bzw. z) und Querseite H passt
   function fitFor(ext, extZ, r = { width: S.fitW, height: S.fitH }) {
@@ -239,8 +357,50 @@ export async function foldView({ pdf, name = '' }) {
   }
 
   // ---- Zeichnen: nur transform & opacity ----
+  // Kreuzfalz: Matrizen je Viertel, Hülle aus den Eckpunkten
+  function renderCross() {
+    const B = S.base, hw = ratio / 2 * B, hh = 0.5 * B;
+    const f1 = ease(clamp(S.p / 0.5, 0, 1)), f2 = ease(clamp((S.p - 0.45) / 0.55, 0, 1));
+    const bottom = m => m.translate(0, hh, -EPS * f1).rotate(-180 * f1, 0, 0);
+    const G = new DOMMatrix().translate(hw, 0, -3 * EPS * f2).rotate(0, 180 * f2, 0);
+    const M = [new DOMMatrix(), G, bottom(new DOMMatrix()), bottom(G)];
+    S.panels[0].f = 0; S.panels[1].f = S.panels[3].f = f2; S.panels[2].f = f1;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const m of M) for (const [x, y] of [[0, 0], [hw, 0], [0, hh], [hw, hh]]) {
+      const q = m.transformPoint(new DOMPoint(x, y, 0));
+      x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); z0 = Math.min(z0, q.z); z1 = Math.max(z1, q.z);
+    }
+    const zoom = clamp(Math.min(S.fitW * 0.84 / Math.max(1, x1 - x0, (z1 - z0) * 0.9), S.fitH * 0.7 / Math.max(1, y1 - y0)), S.minScale, 1);
+    cam.style.transform = `scale3d(${zoom.toFixed(4)},${zoom.toFixed(4)},${zoom.toFixed(4)}) rotateX(${S.rx.toFixed(2)}deg) rotateY(${S.ry.toFixed(2)}deg)`;
+    sheetEl.style.transform = `translate3d(${(-(x0 + x1) / 2).toFixed(2)}px,${(-(y0 + y1) / 2).toFixed(2)}px,${(-(z0 + z1) / 2).toFixed(2)}px)`;
+    const spread = clamp((x1 - x0) * zoom / (S.fitW * 0.84), 0.2, 1.15);
+    floor.style.transform = `translate3d(-50%,0,0) scale(${spread.toFixed(3)},1)`;
+    floor.style.opacity = (0.35 + 0.35 * S.p).toFixed(3);
+    S.panels.forEach((P, i) => {
+      P.el.style.transform = M[i].toString();
+      const n = M[i].transformPoint(new DOMPoint(0, 0, 1, 0));
+      const nm = worldN([n.x, n.y, n.z]);
+      const lit = nm[0] * LIGHT[0] + nm[1] * LIGHT[1] + nm[2] * LIGHT[2];
+      P.sh[0].style.opacity = shade(lit); P.sh[1].style.opacity = shade(-lit);
+    });
+    return (f1 >= 0.999) + (f2 >= 0.999);
+  }
+  const shade = l => (0.06 + 0.5 * Math.pow(1 - clamp(l, 0, 1), 1.4)).toFixed(3);
+  function worldN([x, y, z]) {
+    const cx = Math.cos(S.rx * deg), sx = Math.sin(S.rx * deg), cy = Math.cos(S.ry * deg), sy = Math.sin(S.ry * deg);
+    const x1 = x * cy + z * sy, z1 = -x * sy + z * cy; return [x1, y * cx - z1 * sx, y * sx + z1 * cx];
+  }
+  // Umschlag nur im (fast) gefalteten Zustand zeigen
+  function syncEnv() {
+    const show = !!(envEls && envOn && S.p >= 0.985 && S.ready);
+    if (show === envShown) return;
+    envShown = show; el.classList.toggle('env-show', show);
+    if (show) updateCheck();
+  }
+
   function render() {
     if (S.dead || !S.panels.length) return;
+    if (TYPES[type].cross) { snap(renderCross()); syncEnv(); return; }
     const v = isVert(), B = S.base, box = solve(S.p);
     const zoom = clamp(fitFor(box.eu, box.ez) / B, S.minScale, 1);
     cam.style.transform = `scale3d(${zoom.toFixed(4)},${zoom.toFixed(4)},${zoom.toFixed(4)}) rotateX(${S.rx.toFixed(2)}deg) rotateY(${S.ry.toFixed(2)}deg)`;
@@ -254,8 +414,7 @@ export async function foldView({ pdf, name = '' }) {
     floor.style.opacity = (0.35 + 0.35 * S.p).toFixed(3);
 
     // Licht: Normale in Weltkoordinaten (Kamera Rx·Ry), Licht fest von oben links
-    const cx = Math.cos(S.rx * deg), sx = Math.sin(S.rx * deg), cy = Math.cos(S.ry * deg), sy = Math.sin(S.ry * deg);
-    const world = ([x, y, z]) => { const x1 = x * cy + z * sy, z1 = -x * sy + z * cy; return [x1, y * cx - z1 * sx, y * sx + z1 * cx]; };
+    const world = worldN;
     const n = S.panels.length;
     S.panels.forEach((P, i) => {
       const u = P.u * B, z = P.z * B, a = P.a / deg;
@@ -266,7 +425,6 @@ export async function foldView({ pdf, name = '' }) {
       const nm = world(v ? [0, sa, ca] : [sa, 0, ca]);
       const lit = nm[0] * LIGHT[0] + nm[1] * LIGHT[1] + nm[2] * LIGHT[2];
       // Vorderseite / Rückseite: Schatten je nach Winkel zum Licht
-      const shade = l => (0.06 + 0.5 * Math.pow(1 - clamp(l, 0, 1), 1.4)).toFixed(3);
       P.sh[0].style.opacity = shade(lit); P.sh[1].style.opacity = shade(-lit);
       // Falz-Schatten: Innenseite einer Falte wird mit dem Winkel dunkler, Außenseite nur leicht
       const startH = i > 0 ? (i <= TYPES[type].anchor ? S.panels[i - 1] : P) : null;   // Scharnier am Anfang
@@ -285,10 +443,48 @@ export async function foldView({ pdf, name = '' }) {
       P.cr[1][1].style.opacity = crease(startH, innerBack(startH)).toFixed(3);
     });
     // Einrasten: ganz offen, ganz gefaltet oder ein Scharnier ist komplett umgelegt
-    const full = S.panels.filter(P => P.h && !P.h.fixed && P.f >= 0.999).length;
+    snap(S.panels.filter(P => P.h && !P.h.fixed && P.f >= 0.999).length);
+    syncEnv();
+  }
+  function snap(full) {
     const edge = S.p <= 0.001 ? 'open' : S.p >= 0.999 ? 'closed' : '';
     if (S.ready && S.lock && (full > S.lock.full || (edge && edge !== S.lock.edge))) haptic();
     S.lock = { full, edge };
+  }
+
+  // ---- Adress-Check: PDF-Text von Seite 1 gegen das Sichtfenster ----
+  let textBoxes = null;
+  async function loadText() {
+    if (textBoxes) return textBoxes;
+    try {
+      const vp = p1.getViewport({ scale: 1 });
+      const tc = await p1.getTextContent();
+      textBoxes = tc.items.filter(it => it.str && it.str.trim()).map(it => {
+        const [a, b, c, d, e, f] = it.transform;
+        const h = it.height || Math.hypot(c, d), w = it.width || 0;
+        const [x, y] = vp.convertToViewportPoint(e, f);
+        return { x: x * PT, y: (y - h * 0.82) * PT, w: w * PT, h: h * PT, b: y * PT };
+      });
+    } catch (e) { console.error(e); textBoxes = []; }
+    return textBoxes;
+  }
+  async function updateCheck() {
+    const k = type, W = envEls?.win; if (!W) return;
+    checkEl.className = 'fold-check'; checkEl.textContent = 'Fenster wird geprüft …';
+    const boxes = await loadText();
+    if (S.dead || k !== type || !envEls) return;
+    const tol = 0.6;   // mm
+    const hit = boxes.filter(t => t.x < W.x + W.w && t.x + t.w > W.x && t.y < W.y + W.h && t.y + t.h > W.y);
+    const cut = hit.filter(t => t.x < W.x - tol || t.x + t.w > W.x + W.w + tol || t.y < W.y - tol || t.y + t.h > W.y + W.h + tol);
+    const lines = new Set(hit.map(t => Math.round(t.b))).size;
+    let cls = 'ok', msg;
+    if (!boxes.length) { cls = 'info'; msg = 'Kein PDF-Text erkannt (Scan?) – bitte per Sichtprüfung kontrollieren'; }
+    else if (!hit.length) { cls = 'warn'; msg = 'Kein Text im Sichtfenster – Adresse sitzt nicht im DIN-5008-Anschriftfeld'; }
+    else if (cut.length) { cls = 'warn'; msg = `Text wird am Fensterrand abgeschnitten (${cut.length} Stelle${cut.length > 1 ? 'n' : ''})`; }
+    else msg = `Adresse passt: ${lines} Zeile${lines > 1 ? 'n' : ''} vollständig im Fenster`;
+    if (!isA4) msg += ' · Achtung: Seite ist nicht DIN A4';
+    checkEl.className = 'fold-check ' + cls; checkEl.textContent = msg;
+    if (cls === 'warn') haptic();
   }
 
   // ---- Animation ----
@@ -381,6 +577,7 @@ export async function foldView({ pdf, name = '' }) {
   el.querySelectorAll('[data-type]').forEach(b => b.onclick = () => {
     const k = b.dataset.type; if (k === type) return;
     haptic(); type = k; settings.set('foldType', k);
+    if (TYPES[k].letter && !isA4) toast('Brief-Falzungen sind für DIN A4 Hochformat ausgelegt');
     el.querySelectorAll('[data-type]').forEach(x => x.classList.toggle('on', x === b));
     b.scrollIntoView({ inline: 'center', block: 'nearest', behavior: still ? 'auto' : 'smooth' });
     tween = null; vel = null;
@@ -388,6 +585,14 @@ export async function foldView({ pdf, name = '' }) {
     build(); syncSlider();
     if (still) { S.p = 1; syncSlider(); render(); } else setTimeout(() => tweenTo({ p: 1 }, 1600), 120);
   });
+  const syncEnvBtn = () => { envBtn.classList.toggle('on', envOn); envBtn.setAttribute('aria-pressed', String(envOn)); };
+  syncEnvBtn();
+  envBtn.onclick = () => {
+    haptic(); envOn = !envOn; settings.set('foldEnv', envOn); syncEnvBtn();
+    // Umschlag-Check braucht den gefalteten Zustand
+    if (envOn && S.p < 0.985) tweenTo({ p: 1 }, 1100 * Math.max(0.35, 1 - S.p));
+    envShown = null; syncEnv();
+  };
   orientRow.querySelectorAll('button').forEach(b => b.onclick = () => {
     const nv = b.dataset.v === '1'; if (nv === vert) return;
     haptic(); vert = nv; settings.set('foldVert', nv);
@@ -443,6 +648,10 @@ function typeIcon(k) {
     roll: '<path d="M4 8h15l-13 4h14"/>',
     zigzag: '<path d="M3 16 9 8l6 8 6-8"/>',
     gate: '<path d="M8 8 4 16h16l-4-8"/>',
+    dlRoll: '<rect x="3" y="6" width="18" height="12" rx="1.5"/><path d="M3 10h18M3 14h18"/>',
+    dlZ: '<rect x="3" y="6" width="18" height="12" rx="1.5"/><path d="M3 10h18M3 14h18M6 8h6"/>',
+    c5: '<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M3 12h18M6 8h6"/>',
+    c6: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 12h16M12 4v16"/>',
   }[k];
   return `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P}</svg>`;
 }
