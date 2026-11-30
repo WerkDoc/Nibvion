@@ -2782,6 +2782,14 @@ canvas.crumbs { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index:
 .ml-mode { position: absolute; left: 50%; top: 10px; z-index: 9; display: flex; align-items: center; gap: 6px; padding: 4px; border-radius: 18px; background: rgba(28,31,35,.9); backdrop-filter: blur(16px) saturate(1.5); -webkit-backdrop-filter: blur(16px) saturate(1.5); box-shadow: 0 0 0 1px rgba(255,106,91,.45), 0 10px 26px -6px rgba(0,0,0,.5); transform: translate(-50%, -8px); opacity: 0; transition: opacity .25s var(--ease), transform .35s var(--spring); touch-action: manipulation; white-space: nowrap; }
 .ml-mode.in { opacity: 1; transform: translate(-50%, 0); }
 .ml-mode.out { opacity: 0; transform: translate(-50%, -8px); transition-duration: .2s; }
+.ml-mode { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: grab; }
+.ml-mode.moved { transform: translateY(-8px); }
+.ml-mode.moved.in { transform: none; }
+.ml-mode.moved.out { transform: translateY(-8px); }
+.ml-mode.drag { cursor: grabbing; transition: opacity .25s var(--ease); box-shadow: 0 0 0 1.5px #ff7d57, 0 16px 34px -6px rgba(0,0,0,.6), 0 0 22px -4px rgba(255,106,91,.6); }
+.mm-grip { display: grid; place-items: center; width: 16px; height: 30px; margin: 0 -2px 0 2px; color: rgba(255,255,255,.45); font-size: 14px; font-weight: 700; letter-spacing: -4px; line-height: 1; text-indent: -4px; pointer-events: none; transition: color .2s; }
+.ml-mode.drag .mm-grip { color: #ff7d57; }
+.ml-mode button { cursor: pointer; }
 .mm-seg { display: flex; background: rgba(255,255,255,.08); border-radius: 14px; padding: 2px; }
 .mm-seg button { display: flex; align-items: center; gap: 5px; padding: 6px 11px; border-radius: 12px; font-size: 12.5px; font-weight: 650; color: rgba(255,255,255,.7); transition: background .25s var(--ease), color .2s; }
 .mm-seg button svg { width: 15px; height: 15px; }
