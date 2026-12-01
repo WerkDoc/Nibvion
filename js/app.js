@@ -14,6 +14,7 @@ import { keepScan, loadScan, hasScan, keepScansOn, scanUsage, clearScans, pruneS
 import { moveToTrash, purgeExpired, trashSheet, isDeleted, TRASH_DAYS } from './trash.js';
 import { searchSheet, extractText, ensureIndex } from './search.js';
 import { createBackup, shareBackup, readBackup, restoreBackup } from './backup.js';
+import { vaultExportFlow, vaultImportFlow } from './tresor.js';
 import { initEditor, openEditor, shareBytes, downloadBytes, closeEditorIfOpen, setDocPicker, setToolCtx, hideDocs } from './editor.js';
 import { signatureSheet, stampSheet } from './assets.js';
 import { settings, applyTheme } from './settings.js';
@@ -35,7 +36,7 @@ import { saveCard } from './savecard.js';
 import { lockSvg, vaultLock } from './vaultlock.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.91.0';
+export const VERSION = '1.92.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -1459,6 +1460,14 @@ async function renderSettings() {
       ${su.n ? `<button class="row" data-s="scans"><span class="row-ic c-red">${icon('trash')}</span><span class="row-main"><span class="row-title">Originale löschen</span><span class="row-sub" style="display:block">${su.n} Scan(s) · ${fmtSize(su.bytes)} – die PDFs bleiben</span></span></button>` : ''}
     </div>
 
+    <div class="group-title">Backup &amp; Tresor</div>
+    <div class="group">
+      <button class="row" data-s="vault"><span class="row-ic c-grad">${icon('lock')}</span><span class="row-main"><span class="row-title">Tresor-Backup erstellen</span><span class="row-sub" style="display:block">${settings.get('lastVault') ? 'Zuletzt: ' + fmtDate(settings.get('lastVault')) + ' · ' : ''}Alles in einer .nibvion-Datei · AES-256 verschlüsselt</span></span><span class="row-end">${icon('chevronRight')}</span></button>
+      <button class="row" data-s="vault-in"><span class="row-ic c-violet">${icon('unlock')}</span><span class="row-main"><span class="row-title">Tresor wiederherstellen</span><span class="row-sub" style="display:block">.nibvion-Datei wählen · zusammenführen oder komplett</span></span><span class="row-end">${icon('chevronRight')}</span></button>
+      <button class="row" data-s="backup"><span class="row-ic c-blue">${icon('archive')}</span><span class="row-main"><span class="row-title">ZIP-Backup erstellen</span><span class="row-sub" style="display:block">${settings.get('lastBackup') ? 'Zuletzt: ' + fmtDate(settings.get('lastBackup')) : 'Unverschlüsselt · PDFs, Unterschriften & Stempel'}</span></span><span class="row-end">${icon('chevronRight')}</span></button>
+      <button class="row" data-s="restore"><span class="row-ic c-violet">${icon('restore')}</span><span class="row-main"><span class="row-title">ZIP-Backup wiederherstellen</span><span class="row-sub" style="display:block">ZIP-Datei aus „Dateien“ oder iCloud wählen</span></span><span class="row-end">${icon('chevronRight')}</span></button>
+    </div>
+
     <div class="group-title">Speicher</div>
     <div class="group">
       <div class="row"><span class="row-ic c-teal">${icon('storage')}</span><span class="row-main"><span class="row-title">Belegt</span><span class="row-sub" style="display:block">${docs.length} Dokument(e)</span></span><span class="row-end">${usage}</span></div>
@@ -1466,8 +1475,6 @@ async function renderSettings() {
         <div class="seg" data-lm><button data-v="1" class="${settings.get('lowMem') ? 'on' : ''}">An</button><button data-v="0" class="${settings.get('lowMem') ? '' : 'on'}">Aus</button></div></div>
       <button class="row" data-s="cache"><span class="row-ic c-teal">${icon('rotate')}</span><span class="row-main"><span class="row-title">App-Cache leeren & neu laden</span><span class="row-sub" style="display:block">Lädt die App frisch – deine PDFs bleiben erhalten${(settings.get('safeDocs') || []).length ? ' · Notfallmodus zurücksetzen' : ''}</span></span><span class="row-end">${icon('chevronRight')}</span></button>
       ${settings.get('lastCrash') ? (() => { const c = settings.get('lastCrash'); return `<div class="row"><span class="row-ic c-red">${icon('info')}</span><span class="row-main"><span class="row-title">Letzter Absturz</span><span class="row-sub" style="display:block;user-select:text;-webkit-user-select:text">${esc(c.doc)} (${c.pages} S.) · Schritt: „${esc(c.step)}“ · v${esc(c.ver)} · ${fmtDate(c.t)}</span></span></div>`; })() : ''}
-      <button class="row" data-s="backup"><span class="row-ic c-blue">${icon('archive')}</span><span class="row-main"><span class="row-title">Backup erstellen</span><span class="row-sub" style="display:block">${settings.get('lastBackup') ? 'Zuletzt: ' + fmtDate(settings.get('lastBackup')) : 'Alle PDFs, Unterschriften & Stempel als ZIP sichern'}</span></span><span class="row-end">${icon('chevronRight')}</span></button>
-      <button class="row" data-s="restore"><span class="row-ic c-violet">${icon('restore')}</span><span class="row-main"><span class="row-title">Backup wiederherstellen</span><span class="row-sub" style="display:block">ZIP-Datei aus „Dateien“ oder iCloud wählen</span></span><span class="row-end">${icon('chevronRight')}</span></button>
       <button class="row" data-s="trash"><span class="row-ic c-orange">${icon('trash')}</span><span class="row-main"><span class="row-title">Papierkorb</span><span class="row-sub" style="display:block">${trashed ? `${trashed} PDF(s) · ${TRASH_DAYS} Tage wiederherstellbar` : `Gelöschte PDFs ${TRASH_DAYS} Tage wiederherstellen`}</span></span><span class="row-end">${trashed ? `<span class="soon">${trashed}</span>` : ''}${icon('chevronRight')}</span></button>
       <button class="row" data-s="wipe"><span class="row-ic c-red">${icon('trash')}</span><span class="row-main"><span class="row-title" style="color:var(--danger)">Alle Dokumente löschen</span></span></button>
     </div>
@@ -1494,6 +1501,8 @@ async function renderSettings() {
     if (s === 'cache') return clearAppCache();
     if (s === 'stamps') stampSheet(null);
     if (s === 'name') { const n = await promptDlg('Zusatzzeile in Stempeln', settings.get('stampName'), 'Speichern', 'z. B. Firmenname'); if (n !== null) { settings.set('stampName', n); renderSettings(); } }
+    if (s === 'vault') vaultExportFlow({ version: VERSION, cloud: cloudOn(), onDone: () => { settings.set('lastVault', Date.now()); renderSettings(); } });
+    if (s === 'vault-in') { const [f] = await pickFiles('file-vault'); if (f) vaultImportFlow(f, { cloud: cloudOn() }); }
     if (s === 'backup') {
       busy(true, 'Backup wird erstellt …');
       try {
