@@ -32,7 +32,7 @@ import { saveCard } from './savecard.js';
 import { lockSvg, vaultLock } from './vaultlock.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.86.0';
+export const VERSION = '1.87.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -128,19 +128,45 @@ async function importFile(f) {
   }
 }
 
+// PDF, Belegfoto (JPG/PNG → A4-PDF) oder geschützte PDF importieren
+async function importAny(f, opts) {
+  if (/^image\/(jpeg|png)$/.test(f.type) || /\.(jpe?g|png)$/i.test(f.name)) {
+    const { url } = await normalizeImage(f, 2400);
+    return saveNewDoc(await imagesToPdf([url], { fit: 'a4' }), f.name.replace(/\.(jpe?g|png)$/i, '') + '.pdf', opts);
+  }
+  return importFile(f);
+}
+
+// Dateiliste aufbereiten: ZIP-Archive lokal entpacken (PDFs + Belegfotos daraus)
+async function expandPicked(files) {
+  const { expandFiles, isZip } = await import('./unzip.js');
+  if (!files.some(isZip)) return { files, zips: 0, fromZip: 0, skipped: 0, locked: 0 };
+  busy(true, 'ZIP wird entpackt …');
+  const r = await expandFiles(files, { images: true, onProgress: t => busy(true, t) });
+  if (r.locked) toast(`${r.locked} verschlüsselte ${r.locked === 1 ? 'Datei' : 'Dateien'} im ZIP übersprungen`, true);
+  return r;
+}
+
 async function importPdfs(mode) {
-  const files = await pickFiles('file-pdf');
+  let files = await pickFiles('file-docs');
   if (!files.length) return;
-  busy(true, files.length > 1 ? `${files.length} PDFs werden importiert …` : 'PDF wird importiert …');
-  let first = null, fails = 0;
-  for (const f of files) {
-    try { const id = await importFile(f); if (id) first ??= id; busy(true, 'PDF wird importiert …'); }
+  let zip;
+  try { zip = await expandPicked(files); files = zip.files; }
+  catch (e) { console.warn(e); busy(false); return toast(e?.message?.includes('iOS') ? e.message : 'ZIP konnte nicht gelesen werden', true); }
+  if (!files.length) { busy(false); return toast('Im ZIP sind keine PDFs oder Bilder', true); }
+  const n = files.length;
+  busy(true, n > 1 ? `${n} Dateien werden importiert …` : 'PDF wird importiert …', n > 1 ? { progress: 0 } : {});
+  let first = null, fails = 0, ok = 0;
+  for (let k = 0; k < n; k++) {
+    try { const id = await importAny(files[k]); if (id) { first ??= id; ok++; } }
     catch (e) { console.warn(e); fails++; }
+    if (n > 1) busy(true, zip.zips ? `${k + 1} von ${n} Dateien aus ZIP importiert` : `${k + 1} von ${n} Dateien importiert`, { progress: (k + 1) / n });
   }
   busy(false);
-  if (fails) toast(fails === files.length ? 'Datei konnte nicht gelesen werden' : `${fails} Datei(en) übersprungen`, true);
+  if (fails) toast(fails === n ? 'Datei konnte nicht gelesen werden' : `${fails} Datei(en) übersprungen`, true);
   await renderRecents();
-  if (first) openDoc(first, mode || 'view');
+  if (zip.zips && ok > 1) { haptic(); if (!fails) toast(`${ok} Dokumente aus ZIP importiert`); }
+  else if (first) openDoc(first, mode || 'view');
 }
 
 // Ausweise (mit gespeicherten Seiten) öffnen eine eigene Ansicht, alles andere den PDF-Editor
@@ -328,7 +354,7 @@ async function chooseDoc(mode, title = 'Datei wählen') {
 const TOOL_GROUPS = [
   { title: 'Automatisieren', items: [
     { id: 'workflows', label: '1-Tap-Workflows', sub: 'Eigene Abläufe: z. B. Leere Seiten weg → A4 → Seitenzahlen → Komprimieren', icon: 'flash', c: 'c-orange' },
-    { id: 'invoices', label: 'Rechnungen nach Monat', sub: 'Händler-Rechnungen importieren – landen automatisch im richtigen Monatsordner', icon: 'calendar', c: 'c-green' },
+    { id: 'invoices', label: 'Rechnungen nach Monat', sub: 'PDFs, Belegfotos oder ganze ZIP-Archive – landen automatisch im richtigen Monatsordner', icon: 'calendar', c: 'c-green' },
   ] },
   { title: 'Bearbeiten', items: [
     { id: 'edit', label: 'PDF bearbeiten', sub: 'Text ändern, hinzufügen, abdecken', icon: 'textEdit', c: 'c-red' },
@@ -400,7 +426,7 @@ const toolFavs = () => { const f = settings.get('toolFavs'); return Array.isArra
 // ----- Suche & Kategorien (wie Acrobat) -----
 // Zusätzliche Suchwörter je Werkzeug (Umgangssprache, englische Begriffe, Dateiendungen)
 const TOOL_KEYS = {
-  workflows: 'automatisch ablauf schnell 1-tap aktion', invoices: 'rechnung rechnungen monat monate sortieren ablegen ordner ebay amazon händler ersatzteile beleg belege buchhaltung finanzamt steuer datum', edit: 'ändern korrigieren text tippen schreiben abdecken',
+  workflows: 'automatisch ablauf schnell 1-tap aktion', invoices: 'zip archiv entpacken rechnung rechnungen monat monate sortieren ablegen ordner ebay amazon händler ersatzteile beleg belege buchhaltung finanzamt steuer datum', edit: 'ändern korrigieren text tippen schreiben abdecken',
   comment: 'markieren textmarker notiz anmerkung kommentar highlight', draw: 'stift malen skizze freihand',
   sign: 'unterschrift signatur unterzeichnen stempel datum haken ausfüllen', form: 'formular felder ausfüllen antrag',
   pages: 'seiten drehen sortieren löschen reihenfolge verschieben', lightbox: 'leuchttisch lightbox auslegen tisch vergleichen sortieren sammeln mehrere pdfs fotograf', measure: 'messen maßstab plan fläche länge umfang meter',
@@ -1116,13 +1142,14 @@ async function watermarkSheet(d) {
 }
 
 // ----- Texterkennung (OCR) -----
-async function ocrDoc(d, { quiet = false } = {}) {
+async function ocrDoc(d, { quiet = false, label = '' } = {}) {
   if (!d) return;
-  busy(true, 'Seiten werden geprüft …', { scan: d.thumb });
+  const pre = label ? label + '\n' : '';
+  busy(true, pre + 'Seiten werden geprüft …', { scan: d.thumb });
   try {
     const { ocrPdf } = await import('./ocr.js');
     const f = await db.get('files', d.id);
-    const res = await ocrPdf(f.data, { onProgress: (t, x) => busy(true, x > 0 && x < 1 ? `${t} ${Math.round(x * 100)} %` : t) });
+    const res = await ocrPdf(f.data, { onProgress: (t, x) => busy(true, pre + (x > 0 && x < 1 ? `${t} ${Math.round(x * 100)} %` : t)) });
     if (!res.pages) { if (!quiet) { busy(false); toast('Diese PDF enthält bereits Text'); } return; }
     const data = res.bytes.buffer.slice(res.bytes.byteOffset, res.bytes.byteOffset + res.bytes.byteLength);
     await db.put('files', { id: d.id, data });
@@ -1142,10 +1169,10 @@ async function ocrDoc(d, { quiet = false } = {}) {
 async function invoicesTool(opts = {}) {
   try {
     let files = opts.files;
-    if (!files && !opts.docs) { files = await pickFiles('file-pdf'); if (!files.length) return; }
+    if (!files && !opts.docs) { files = await pickFiles('file-docs'); if (!files.length) return; }
     const { monthSort } = await import('./invoices.js');
     const { renderFiles } = await import('./files.js');
-    await monthSort({ files: files || [], docs: opts.docs || [], ctx: { saveNewDoc, ocrDoc, ensureIndex, renderFiles, renderRecents } });
+    await monthSort({ files: files || [], docs: opts.docs || [], ctx: { importAny, expandPicked, ocrDoc, ensureIndex, renderFiles, renderRecents } });
   } catch (e) { console.error(e); busy(false); toast('Das hat nicht geklappt', true); }
 }
 
