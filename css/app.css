@@ -2955,38 +2955,21 @@ canvas.crumbs { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index:
 @keyframes bpBump { 40% { transform: translate3d(-50%, -3px, 0) scale(1.05); } }
 @media (prefers-reduced-motion: reduce) { .back-pill { transition: opacity .15s; transform: translate3d(-50%, 0, 0); } .back-pill.bump { animation: none; } }
 
-/* ================= v1.85 – Pull-to-Scan: Neon-Gummiband-Kamera-Zug unter „Dateien“ ================= */
+/* ================= v1.84 – Pull-to-Scan: Gummiband-Kamera-Zug unter „Dateien“ ================= */
 #files-list { position: relative; overscroll-behavior-y: contain; }
 #view-files.ps-on { overflow: hidden; }
-.ps { position: absolute; inset: 0; z-index: 4; pointer-events: none; opacity: 0; contain: strict; }
-.ps-band { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.ps-band path { stroke-linecap: round; stroke-linejoin: round; }
-.ps-fill { fill: url(#ps-fill); stroke: none; }
-.ps-tipglow { fill: url(#ps-tip); opacity: 0; }
-.ps-halo, .ps-glow, .ps-core { fill: none; }
-.ps-halo { stroke: #ff4e44; stroke-width: 18; opacity: .13; }
-.ps-glow { stroke: #ff5a4e; stroke-width: 7; opacity: .45; }
-.ps-core { stroke: #ffb7a8; stroke-width: 2.2; transition: stroke .2s; }
-.ps.armed .ps-core { stroke: #fff0eb; }
-.ps.armed .ps-glow { opacity: .62; }
-.ps.armed .ps-halo { opacity: .2; }
-.ps-sparks circle { fill: #ffd9cc; }
-.ps-cam { position: absolute; left: 0; top: 0; width: 44px; height: 44px; transform-origin: 50% 50%; will-change: transform, opacity; }
+.ps { position: absolute; left: 0; right: 0; top: 0; height: 190px; pointer-events: none; opacity: 0; contain: layout style; }
+.ps-band { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 2px 6px rgba(255,106,91,.5)); }
+.ps-band path { fill: none; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.ps-line { stroke: var(--accent); stroke-width: 2.5; }
+.ps-glow { stroke: var(--accent); stroke-width: 8; opacity: .16; }
+.ps-cam { position: absolute; left: 50%; top: 0; width: 44px; height: 44px; transform-origin: 50% 50%; will-change: transform, opacity; }
 .ps-ring { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; background: var(--card); color: var(--accent);
-  border: 2px solid var(--accent); box-shadow: 0 0 14px rgba(255,90,78,.55); transition: background .2s var(--ease), color .2s var(--ease), box-shadow .2s var(--ease); }
+  border: 2px solid var(--accent); box-shadow: 0 6px 18px -6px rgba(255,106,91,.55); transition: background .2s var(--ease), color .2s var(--ease), box-shadow .2s var(--ease); }
 .ps-ring .ico { width: 21px; height: 21px; }
-.ps.armed .ps-ring { background: var(--grad); color: #fff; border-color: #ffd0c6; box-shadow: 0 0 0 5px rgba(255,90,78,.22), 0 0 26px rgba(255,90,78,.9); }
-.ps-hint { position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 12px; font-weight: 600; letter-spacing: .1px; color: var(--text2); padding: 2px 8px; border-radius: 10px; background: color-mix(in srgb, var(--bg) 72%, transparent); will-change: transform, opacity; }
-.ps.armed .ps-hint { color: #ff8a78; }
-/* Auslösen: Lichtblitz + Blende */
-.ps-burst { position: fixed; z-index: 127; width: 260px; height: 260px; border-radius: 50%; pointer-events: none; mix-blend-mode: screen;
-  background: radial-gradient(circle, #fff 0 6%, rgba(255,210,196,.95) 12%, rgba(255,90,78,.55) 30%, rgba(255,90,78,0) 62%),
-    repeating-conic-gradient(rgba(255,150,130,.55) 0 2deg, transparent 2deg 15deg);
-  -webkit-mask: radial-gradient(circle, #000 30%, transparent 70%); mask: radial-gradient(circle, #000 30%, transparent 70%); }
-.ps-iris { position: fixed; inset: 0; z-index: 125; pointer-events: none; background: radial-gradient(circle at var(--x) var(--y), #2a1210 0, #0c0b0c 55%, #050505 100%); }
-.ps-iris-ring { position: fixed; z-index: 126; pointer-events: none; left: var(--x); top: var(--y); width: calc(var(--r) * 2); height: calc(var(--r) * 2); border-radius: 50%;
-  border: 3px solid #ff6a5b; box-shadow: 0 0 24px 4px rgba(255,90,78,.7), inset 0 0 30px rgba(255,90,78,.45); }
-.ps-shutter { position: absolute; left: 50%; top: 50%; width: 76px; height: 76px; display: grid; place-items: center; border-radius: 50%;
-  background: radial-gradient(circle, rgba(255,140,110,.35), rgba(255,90,78,0) 70%); filter: drop-shadow(0 0 10px rgba(255,90,78,.8)); }
-.ps-shutter svg { width: 60px; height: 60px; fill: none; stroke: #ffc4b4; stroke-width: 2.4; stroke-linecap: round; }
-@media (prefers-reduced-motion: reduce) { .ps-ring, .ps-core { transition: none; } .ps-sparks { display: none; } }
+.ps.armed .ps-ring { background: var(--grad); color: #fff; border-color: transparent; box-shadow: 0 0 0 6px rgba(255,106,91,.18), 0 10px 26px -6px rgba(255,106,91,.75); }
+.ps.armed .ps-line { stroke-width: 3; }
+.ps.armed .ps-glow { opacity: .38; }
+.ps-hint { position: absolute; left: 50%; top: 0; white-space: nowrap; font-size: 12px; font-weight: 600; letter-spacing: .1px; color: var(--text2); will-change: transform, opacity; }
+.ps.armed .ps-hint { color: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .ps-ring { transition: none; } }
