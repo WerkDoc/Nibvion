@@ -32,7 +32,7 @@ import { saveCard } from './savecard.js';
 import { lockSvg, vaultLock } from './vaultlock.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.84.0';
+export const VERSION = '1.85.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -1651,7 +1651,7 @@ async function init() {
   document.querySelectorAll('.tab').forEach(t => t.onclick = () => switchTab(t.dataset.tab));
   // Pull-to-Scan: ganz oben in „Dateien“ nach unten ziehen → Scanner (im offenen Ordner mit diesem Ziel)
   initPullScan({
-    list: document.getElementById('files-list'), host: document.getElementById('view-files'), icon, haptic,
+    list: document.getElementById('files-list'), head: document.getElementById('files-head'), host: document.getElementById('view-files'), icon, haptic,
     blocked: () => selecting() || document.body.matches('.in-editor, .fk-open, .spl-open, .lt-open') ||
       !!document.querySelector('.backdrop, .sheet, .busy, .cam-wrap, .rv-wrap, .spl, .lt'),
     scan: () => { const t = fileTarget(); imageSheet('scan', t ? { target: t } : {}); },
