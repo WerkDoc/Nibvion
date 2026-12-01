@@ -19,6 +19,8 @@ import { signatureSheet, stampSheet } from './assets.js';
 import { settings, applyTheme } from './settings.js';
 import { initMerge, mergeFlow } from './merge.js';
 import { initTranslate, translateFlow } from './translate.js';
+import { initPaperFx, applyPaperFx } from './paperfx.js';
+import { initUnitFx } from './unitfx.js';
 import { initDock, renderDock, pinToDock } from './dock.js';
 import { allowImport, newDupState, sha256Hex, fingerprint } from './dupes.js';
 import { initPageTools, headerFooterSheet, cropSheet } from './pagetools.js';
@@ -34,7 +36,7 @@ import { saveCard } from './savecard.js';
 import { lockSvg, vaultLock } from './vaultlock.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.89.0';
+export const VERSION = '1.90.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -1433,7 +1435,9 @@ async function renderSettings() {
     <div class="group"><div class="row"><span class="row-ic c-violet">${icon('moon')}</span><span class="row-main"><span class="row-title">Design</span></span>
       <div class="seg" data-theme>${[['dark', 'Dunkel'], ['light', 'Hell'], ['system', 'Auto']].map(([v, l]) => `<button data-v="${v}" class="${th === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       <div class="row"><span class="row-ic c-orange">${icon('speaker')}</span><span class="row-main"><span class="row-title">Töne</span><span class="row-sub" style="display:block">Z. B. Aktenvernichter · folgt dem Stumm-Schalter</span></span>
-        <div class="seg" data-snd><button data-v="1" class="${settings.get('sounds') !== false ? 'on' : ''}">An</button><button data-v="0" class="${settings.get('sounds') !== false ? '' : 'on'}">Aus</button></div></div></div>
+        <div class="seg" data-snd><button data-v="1" class="${settings.get('sounds') !== false ? 'on' : ''}">An</button><button data-v="0" class="${settings.get('sounds') !== false ? '' : 'on'}">Aus</button></div></div>
+      <div class="row"><span class="row-ic c-amber">${icon('sparkles')}</span><span class="row-main"><span class="row-title">Papier-Lichtschimmer</span><span class="row-sub" style="display:block">Zarter Lichtreflex auf PDF-Seiten · folgt Touch & Neigung</span></span>
+        <div class="seg" data-pfx><button data-v="1" class="${settings.get('paperFx') !== false ? 'on' : ''}">An</button><button data-v="0" class="${settings.get('paperFx') !== false ? '' : 'on'}">Aus</button></div></div></div>
 
     <div class="group-title">Unterschrift & Stempel</div>
     <div class="group">
@@ -1481,6 +1485,7 @@ async function renderSettings() {
   const root = $('settings-list');
   root.querySelectorAll('[data-theme] button').forEach(b => b.onclick = () => { settings.set('theme', b.dataset.v); applyTheme(); renderSettings(); });
   root.querySelectorAll('[data-sd] button').forEach(b => b.onclick = () => { settings.set('stampDate', b.dataset.v === '1'); renderSettings(); });
+  root.querySelectorAll('[data-pfx] button').forEach(b => b.onclick = () => { haptic(); settings.set('paperFx', b.dataset.v === '1'); applyPaperFx(); renderSettings(); });
   root.querySelectorAll('[data-snd] button').forEach(b => b.onclick = () => { haptic(); settings.set('sounds', b.dataset.v === '1'); renderSettings(); });
   root.querySelectorAll('[data-lm] button').forEach(b => b.onclick = () => { settings.set('lowMem', b.dataset.v === '1'); renderSettings(); });
   root.querySelectorAll('[data-ks] button').forEach(b => b.onclick = () => { settings.set('keepScans', b.dataset.v === '1'); renderSettings(); });
@@ -1718,6 +1723,7 @@ async function init() {
     },
   });
   initDock({ openDoc, allDocs });
+  initPaperFx(); initUnitFx();
   initFiles({ openDoc, docMenu, docBytes, storeResult, onLock: () => hideDocs(isHidden), renderRecents, merge: ids => mergeFlow(ids, { onDone: () => { endSel(); renderRecents(); } }), importDocs: () => importPdfs(), importImages: () => runTool('imgscan'), scan: () => runTool('scan'), captureId: (f, c) => idCapture(f, c), invoices: invoicesTool });
   document.querySelectorAll('.tab').forEach(t => t.onclick = () => switchTab(t.dataset.tab));
   // Pull-to-Scan: ganz oben in „Dateien“ nach unten ziehen → Scanner (im offenen Ordner mit diesem Ziel)

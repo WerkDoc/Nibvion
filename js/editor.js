@@ -171,7 +171,7 @@ async function leaveDoc() {
   E.ocrGen++; ocrQueue = []; releaseEditOcr(); lens?.close();
   if (E.dirtyThumb) await updateThumb();
   toggleScrubber(false);
-  E.sel = null; hideSelMenu(); E.tsel = null; hideTselBar(); insp?.reset(); try { window.speechSynthesis?.cancel(); speaking = false; } catch {}
+  E.sel = null; hideSelMenu(); E.tsel = null; hideTselBar(); insp?.reset(); stopTts();
   bm.hidePop(); bm.hideResume();
 }
 let switching = null;
@@ -436,7 +436,7 @@ async function closeEditor() {
   toggleScrubber(false);
   $('editor').classList.remove('open'); $('editor').setAttribute('aria-hidden', 'true');
   document.body.classList.remove('in-editor');
-  E.sel = null; hideSelMenu(); E.tsel = null; hideTselBar(); insp?.reset(); try { window.speechSynthesis?.cancel(); speaking = false; } catch {}
+  E.sel = null; hideSelMenu(); E.tsel = null; hideTselBar(); insp?.reset(); stopTts();
   bm.hidePop(); bm.hideResume(); tabs.hide(); pill?.hide(); tloupe?.hide();
   setTimeout(() => { if (!E.open) { $('ed-pages').innerHTML = ''; closePdf(E.pdf); E.pdf = null; } }, 500);
   E.onClose && E.onClose();
@@ -642,7 +642,7 @@ function setMode(mode, first) {
   E.mode = mode; E.tool = DEFAULT_TOOL[mode];
   if (E.tool === 'textedit') E.scanFx = {};
   $('mode-label').textContent = MODES[mode].label;
-  E.sel = null; hideSelMenu(); clearTsel(true); try { window.speechSynthesis?.cancel(); speaking = false; } catch {}
+  E.sel = null; hideSelMenu(); clearTsel(true); stopTts();
   renderToolbar();
   if (mode === 'edit' || mode === 'comment') E.pages.forEach((_, i) => loadText(i));
   E.pages.forEach((_, i) => renderLayer(i));
@@ -1720,6 +1720,7 @@ function placeTselBar(pop) {
   tbar.style.transformOrigin = below ? '50% 0' : '50% 100%';
   tbar.style.transform = base;
   tbar.classList.toggle('below', below);
+  tselHooks.place?.({ cx: a.x - er.left, top: a.y - er.top, bottom: b.y - er.top, below, w: er.width }, tselText());
   if (pop) {
     tbar.classList.add('show');
     tbar.getAnimations?.().forEach(x => x.cancel());
@@ -1727,7 +1728,30 @@ function placeTselBar(pop) {
     else tbar.animate(springKeys(0.55, base), { duration: 500, easing: 'linear' });
   }
 }
-function hideTselBar() { tbar?.classList.remove('show'); }
+function hideTselBar() { tbar?.classList.remove('show'); tselHooks.hide?.(); }
+// Schnittstelle für Zusatzfunktionen am Auswahltext (js/unitfx.js: Währungs- & Einheiten-Umrechner)
+export const tselHooks = { place: null, hide: null };
+// Schnittstelle für den Vorleser (js/speaker.js): Seitentext (auch OCR) + Seitenelemente
+export const viewerApi = () => ({
+  open: () => E.open && !!E.pdf,
+  count: () => E.pages.length,
+  current: currentPage,
+  info: i => E.infos[i],
+  pageEl: i => E.pages[i]?.el,
+  scrollEl: () => $('ed-scroll'),
+  host: () => $('editor'),
+  goto: i => jumpTo(i),
+  async items(i, onOcr) {
+    await loadText(i);
+    if (E.needOcr[i]) {
+      ensureOcr(i); onOcr?.(true);
+      while (E.open && E.ocr[i] === 'pending') await new Promise(r => setTimeout(r, 350));
+      onOcr?.(false);
+      return Array.isArray(E.ocr[i]) ? E.ocr[i] : [];
+    }
+    return textItems(i);
+  },
+});
 
 async function tselAction(a) {
   const t = E.tsel; if (!t) return;
@@ -1764,6 +1788,7 @@ async function tselAction(a) {
     finally { busy(false); }
   }
 }
+function stopTts() { try { window.speechSynthesis?.cancel(); speaking = false; } catch {} window.dispatchEvent(new Event('nib-tts-stop')); }
 function speak(text) {
   const ss = window.speechSynthesis;
   if (!ss) return toast('Vorlesen wird hier nicht unterstützt', true);
@@ -1772,6 +1797,7 @@ function speak(text) {
   u.lang = 'de-DE';
   const v = ss.getVoices().find(x => /^de(-|_|$)/i.test(x.lang)); if (v) u.voice = v;
   u.onend = u.onerror = () => { speaking = false; if (E.tsel) showTselBar(); };
+  window.dispatchEvent(new Event('nib-tts-stop'));     // Vorleser (js/speaker.js) beenden
   ss.cancel(); ss.speak(u); speaking = true; showTselBar();
 }
 
@@ -2395,6 +2421,7 @@ function moreSheet() {
           <div class="seg" data-insp><button data-v="1" class="${insp?.on ? 'on' : ''}">An</button><button data-v="0" class="${insp?.on ? '' : 'on'}">Aus</button></div></div>
         <button class="row" data-a="measure"><span class="row-ic c-orange">${icon('ruler')}</span><span class="row-main"><span class="row-title">Messen & Maßstab</span><span class="row-sub">Strecken, Umfang & Flächen · Maßstab ${scaleName(scaleFor(currentPage()))}</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="view"><span class="row-ic c-orange">${icon('pages')}</span><span class="row-main"><span class="row-title">Seitenansicht</span><span class="row-sub">${{ single: 'Einzelseite', flip: 'Buch-Umblättern (3D)' }[settings.get('viewMode')] || 'Endlos-Scrollen'} · umschalten</span></span>${icon('chevronRight')}</button>
+        <button class="row" data-a="tts"><span class="row-ic c-orange">${icon('speaker')}</span><span class="row-main"><span class="row-title">Vorlesen</span><span class="row-sub">Seite laut lesen · Satz leuchtet mit · Tempo 0,8× / 1× / 1,25×</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="reader"><span class="row-ic c-teal">${icon('book')}</span><span class="row-main"><span class="row-title">Lesemodus</span><span class="row-sub">Fließtext fürs Handy · Schriftgröße & Farben</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="lens"><span class="row-ic c-orange">${icon('translate')}</span><span class="row-main"><span class="row-title">Magische Lupe (OCR & Übersetzen)</span><span class="row-sub">${lens ? 'Eingeschaltet · antippen zum Ausschalten' : 'Glas über die Seite ziehen – Text lesen & übersetzen'}</span></span><span class="row-end">${lens ? icon('check') : ''}</span></button>
         <button class="row" data-a="spotlight"><span class="row-ic c-orange">${icon('spotlight')}</span><span class="row-main"><span class="row-title">Kernaussagen-Spotlight</span><span class="row-sub">Wichtige Sätze leuchten, Füllsätze verschwimmen · offline</span></span>${icon('chevronRight')}</button>
@@ -2430,6 +2457,7 @@ function moreSheet() {
         if (a === 'spotlight') return spotlight();
         if (a === 'lightbox') return lightboxHere();
         if (a === 'reader') return reader();
+        if (a === 'tts') return import('./speaker.js').then(m => m.openSpeaker(viewerApi())).catch(e => { console.error(e); toast('Funktion konnte nicht geladen werden', true); });
         if (a === 'info') return docInfo();
         if (a === 'fix') return fixSheet();
         try {
