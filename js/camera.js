@@ -65,7 +65,19 @@ const stampText = (d = new Date()) => ({ time: `${two(d.getHours())}:${two(d.get
 
 export { cardCorners };
 
+// iOS: Bewegungssensor-Freigabe (Wasserwaage) muss direkt im Tipp angefragt werden – vor dem ersten await
+let tiltPerm = null;
+const askTilt = () => {
+  const DOE = window.DeviceOrientationEvent;
+  if (!DOE || typeof DOE.requestPermission !== 'function') return Promise.resolve('granted');
+  if (tiltPerm) return tiltPerm;
+  const p = DOE.requestPermission().catch(() => 'retry');
+  tiltPerm = p.then(r => { if (r !== 'granted') tiltPerm = null; return r; });
+  return tiltPerm;
+};
+
 export function liveScanner({ startCount = 0, mode: startMode = 'scan', idType: startId = 'idcard', lockMode = false, maxShots = 0 } = {}) {
+  const tiltEarly = askTilt();               // noch innerhalb des Tipps auf „Scannen“
   return new Promise(async resolve => {
     let stream;
     try {
@@ -145,12 +157,17 @@ export function liveScanner({ startCount = 0, mode: startMode = 'scan', idType: 
     };
     const lvStart = () => { if (lvOn || !wrap.isConnected || wrap.classList.contains('out')) return; lvOn = true; addEventListener('deviceorientation', onTilt); };
     const lvAsk = () => {
-      const DOE = window.DeviceOrientationEvent; if (!DOE || lvOn) return;
-      if (typeof DOE.requestPermission === 'function') DOE.requestPermission().then(r => { if (r === 'granted') lvStart(); }).catch(() => {});
-      else lvStart();
+      if (lvOn) return;
+      askTilt().then(r => {
+        if (r === 'granted') { lvStart(); lvOff(); }
+        else if (r === 'denied') lvOff();          // abgelehnt → nicht weiter nachfragen
+      });
     };
-    if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission !== 'function' && matchMedia('(pointer: coarse)').matches) lvStart();
-    else wrap.addEventListener('pointerdown', lvAsk, { once: true });         // iOS: Freigabe nur nach einem Tipp
+    const lvOff = () => { wrap.removeEventListener('touchend', lvAsk); wrap.removeEventListener('click', lvAsk); };
+    tiltEarly.then(r => {
+      if (r === 'granted') { if (window.DeviceOrientationEvent) lvStart(); }
+      else if (r !== 'denied') { wrap.addEventListener('touchend', lvAsk); wrap.addEventListener('click', lvAsk); }   // Fallback: beim nächsten Tipp
+    });
 
     // Licht (nur wenn die Kamera es anbietet)
     try {
