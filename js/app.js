@@ -19,6 +19,8 @@ import { signatureSheet, stampSheet } from './assets.js';
 import { settings, applyTheme } from './settings.js';
 import { initMerge, mergeFlow } from './merge.js';
 import { initTranslate, translateFlow } from './translate.js';
+import { initDock, renderDock, pinToDock } from './dock.js';
+import { allowImport, newDupState, sha256Hex, fingerprint } from './dupes.js';
 import { initPageTools, headerFooterSheet, cropSheet } from './pagetools.js';
 import { initIncoming } from './incoming.js';
 import { initPageOrder, duplexSheet, blankTool } from './pageorder.js';
@@ -32,7 +34,7 @@ import { saveCard } from './savecard.js';
 import { lockSvg, vaultLock } from './vaultlock.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.88.0';
+export const VERSION = '1.89.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -53,6 +55,7 @@ async function saveNewDoc(bytes, name, opts = {}) {
   // Ordner: ausdrücklich übergeben oder der gerade offene Ordner im Tab „Dateien“
   const tgt = opts.folder ? opts : fileTarget();
   if (tgt?.folder) { meta.folder = tgt.folder; if (tgt.idCat) meta.idCat = tgt.idCat; }
+  try { meta.hash = await sha256Hex(data); meta.fp = await fingerprint(pages[0] || ''); meta.hashAt = meta.updated; } catch {}   // für den Duplikat-Detektor
   closePdf(pdf);
   await db.put('files', { id, data });
   await db.put('docs', meta);
@@ -132,8 +135,10 @@ function passwordPrompt(name, unlock) {
   });
 }
 
+let dupState = newDupState();
 async function importFile(f) {
   const buf = await f.arrayBuffer();
+  if (!(await allowImport(buf, f.name, dupState))) return null;     // Duplikat → übersprungen
   try { return await saveNewDoc(buf, f.name); }
   catch (e) {
     if (e?.name === 'PasswordException') return importLocked(buf, f.name);
@@ -163,6 +168,7 @@ async function expandPicked(files) {
 async function importPdfs(mode) {
   let files = await pickFiles('file-docs');
   if (!files.length) return;
+  dupState = newDupState();
   let zip;
   try { zip = await expandPicked(files); files = zip.files; }
   catch (e) { console.warn(e); busy(false); return toast(e?.message?.includes('iOS') ? e.message : 'ZIP konnte nicht gelesen werden', true); }
@@ -176,7 +182,8 @@ async function importPdfs(mode) {
     if (n > 1) busy(true, zip.zips ? `${k + 1} von ${n} Dateien aus ZIP importiert` : `${k + 1} von ${n} Dateien importiert`, { progress: (k + 1) / n });
   }
   busy(false);
-  if (fails) toast(fails === n ? 'Datei konnte nicht gelesen werden' : `${fails} Datei(en) übersprungen`, true);
+  if (dupState.skipped) toast(`${dupState.skipped} Duplikat${dupState.skipped === 1 ? '' : 'e'} übersprungen`);
+  else if (fails) toast(fails === n ? 'Datei konnte nicht gelesen werden' : `${fails} Datei(en) übersprungen`, true);
   await renderRecents();
   if (zip.zips && ok > 1) { haptic(); if (!fails) toast(`${ok} Dokumente aus ZIP importiert`); }
   else if (first) { if (n === 1 && ok === 1) await offerSmartName(first); openDoc(first, mode || 'view'); }
@@ -235,6 +242,7 @@ async function allDocs() {
 let recentFlow = null;
 async function renderRecents() {
   renderFiles();
+  renderDock();
   const all = await allDocs();
   const favOnly = settings.get('favOnly');
   const docs = favOnly ? all.filter(d => d.fav) : all;
@@ -290,6 +298,7 @@ async function docMenu(d) {
     title: d.name,
     html: `<div class="menu">
       ${[['view', 'Öffnen', 'eye', 'c-blue'], ...(scan ? [['rescan', 'Scan bearbeiten', 'scan', 'c-violet']] : []), ['edit', 'Bearbeiten', 'textEdit', 'c-red'], ['sign', 'Unterschreiben', 'sign', 'c-green'], ['share', 'Teilen', 'share', 'c-teal'],
+        ['dock', 'Im Quick-Dock anpinnen', 'pin', 'c-orange'],
         ['fav', d.fav ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen', d.fav ? 'heartFill' : 'heart', 'c-red'],
         ['move', 'In Ordner verschieben', 'folderMove', 'c-green'],
         ['tags', 'Farb-Tags', 'tag', 'c-orange'],
@@ -299,7 +308,7 @@ async function docMenu(d) {
         ['redact', 'Schwärzen', 'redact', 'c-gray'],
         ['ocr', 'Text erkennen (OCR)', 'scan', 'c-teal'],
         ['text', 'Text extrahieren', 'textScan', 'c-blue'],
-        ['hf', 'Kopf- & Fußzeile', 'text', 'c-orange'], ['crop', 'Zuschneiden / A4', 'fit', 'c-blue'], ['blankpages', 'Leere Seiten entfernen', 'pageBlank', 'c-violet'], ['spreads', 'Doppelseiten teilen', 'spread', 'c-teal'], ['poster', 'Poster-Druck', 'grid', 'c-violet'],
+        ['hf', 'Kopf- & Fußzeile', 'text', 'c-orange'], ['crop', 'Zuschneiden / A4', 'fit', 'c-blue'], ['labelcrop', 'Label / Bon zuschneiden', 'fit', 'c-orange'], ['blankpages', 'Leere Seiten entfernen', 'pageBlank', 'c-violet'], ['spreads', 'Doppelseiten teilen', 'spread', 'c-teal'], ['poster', 'Poster-Druck', 'grid', 'c-violet'],
         ['wm', 'Wasserzeichen', 'drop', 'c-violet'], ['compress', 'Komprimieren', 'compress', 'c-green'], ['protect', 'Mit Passwort schützen', 'shieldLock', 'c-orange'],
         ['flipbook', 'Als 3D-Flipbook (.html)', 'book', 'c-orange'], ['gif', 'Als animiertes GIF', 'gif', 'c-violet'],
         ['word', 'Als Word exportieren', 'word', 'c-blue'], ['excel', 'Als Excel exportieren', 'excel', 'c-green'], ['rename', 'Umbenennen', 'rename', 'c-gray'], ['del', 'Löschen', 'trash', 'c-red']]
@@ -321,6 +330,8 @@ async function docMenu(d) {
         if (a === 'wm') return watermarkSheet(d);
         if (a === 'hf') return headerFooterSheet(d);
         if (a === 'crop') return cropSheet(d);
+        if (a === 'labelcrop') return labelCropDoc(d);
+        if (a === 'dock') return pinToDock(d.id);
         if (a === 'blankpages') return blankTool(d);
         if (a === 'spreads') return spreadSheet(d);
         if (a === 'poster') return posterSheet(d);
@@ -380,6 +391,7 @@ const TOOL_GROUPS = [
     { id: 'measure', label: 'Messen & Maßstab', sub: 'Strecken, Umfang & Flächen in Plänen – 1:100, kalibrieren', icon: 'ruler', c: 'c-orange' },
     { id: 'hf', label: 'Kopf- & Fußzeile', sub: 'Seitenzahlen, Datum oder eigener Text', icon: 'text', c: 'c-orange' },
     { id: 'crop', label: 'Seiten zuschneiden', sub: 'Ränder entfernen · auf DIN A4 vereinheitlichen', icon: 'fit', c: 'c-blue' },
+    { id: 'labelcrop', label: 'Label / Bon zuschneiden', sub: 'Versandlabel oder Kassenbon auf A4 – 1 Tipp, Seite wird auf den Druck beschnitten', icon: 'fit', c: 'c-orange' },
     { id: 'duplex', label: 'Duplex sortieren', sub: 'Vorder- & Rückseiten in die richtige Reihenfolge', icon: 'duplex', c: 'c-orange' },
     { id: 'spreads', label: 'Doppelseiten teilen', sub: 'Buch- & Heft-Scans in Einzelseiten', icon: 'spread', c: 'c-teal' },
     { id: 'poster', label: 'Poster-Druck (Kacheln)', sub: 'Große Seite auf mehrere A4-Blätter', icon: 'grid', c: 'c-violet' },
@@ -443,7 +455,7 @@ const TOOL_KEYS = {
   comment: 'markieren textmarker notiz anmerkung kommentar highlight', draw: 'stift malen skizze freihand',
   sign: 'unterschrift signatur unterzeichnen stempel datum haken ausfüllen', form: 'formular felder ausfüllen antrag',
   pages: 'seiten drehen sortieren löschen reihenfolge verschieben', lightbox: 'leuchttisch lightbox auslegen tisch vergleichen sortieren sammeln mehrere pdfs fotograf', measure: 'messen maßstab plan fläche länge umfang meter',
-  hf: 'seitenzahl nummerieren kopfzeile fußzeile datum', crop: 'zuschneiden ränder a4 beschneiden', duplex: 'duplex vorderseite rückseite sortieren',
+  hf: 'seitenzahl nummerieren kopfzeile fußzeile datum', crop: 'zuschneiden ränder a4 beschneiden', labelcrop: 'label versandlabel dhl hermes dpd ups kassenbon bon quittung beleg zuschneiden beschneiden auto', duplex: 'duplex vorderseite rückseite sortieren',
   spreads: 'doppelseite buch heft teilen', poster: 'poster kacheln groß drucken a4', links: 'link url webadresse',
   blankpages: 'leer leere seiten entfernen rückseiten', scan: 'kamera scannen foto dokument fotografieren', imgscan: 'foto bild mediathek scannen gerade',
   img2pdf: 'bilder fotos jpg png heic screenshot pdf', collage: 'collage fotos magazin raster polaroid', merge: 'zusammenfügen verbinden kombinieren mehrere',
@@ -623,6 +635,7 @@ function runTool(id) {
     case 'spreads': return docPicker('Doppelseiten teilen', 'Gescannte Doppelseiten (Bücher, Hefte) werden in der Mitte geteilt.', spreadSheet);
     case 'poster': return docPicker('Poster-Druck (Kacheln)', 'Wähle das PDF mit dem Plan, Schnittmuster oder Plakat.', posterSheet);
     case 'blankpages': return docPicker('Leere Seiten entfernen', 'Alle Seiten werden geprüft – auch gescannte leere Rückseiten mit Papier-Rauschen.', blankTool);
+    case 'labelcrop': return docPicker('Label / Bon zuschneiden', 'Versandlabels (DHL, Hermes …) und Kassenbons auf A4: Die Seite wird automatisch auf den bedruckten Bereich beschnitten. Das Original bleibt erhalten.', labelCropDoc);
     case 'crop': return docPicker('Seiten zuschneiden', 'Ränder abschneiden oder alle Seiten auf DIN A4 bringen.', cropSheet);
     case 'wm': return docPicker('Wasserzeichen', 'Text quer über alle Seiten, z. B. VERTRAULICH oder KOPIE.', watermarkSheet);
     case 'protect': return docPicker('Mit Passwort schützen', 'Die PDF lässt sich danach nur mit Passwort öffnen.', protectSheet);
@@ -1031,6 +1044,21 @@ async function docPicker(title, desc, onPick) {
   });
 }
 
+// ----- Label / Kassenbon automatisch zuschneiden (als Kopie, Original bleibt) -----
+async function labelCropDoc(d) {
+  if (!d) return;
+  busy(true, 'Bedruckter Bereich wird gesucht …');
+  try {
+    const { autoCropLabels } = await import('./tools.js');
+    const r = await autoCropLabels(await docBytes(d), (i, n) => n > 1 && busy(true, `Seite ${i} von ${n} …`));
+    if (!r.bytes) { busy(false); return toast('Nichts zuzuschneiden – die Seite ist schon randlos oder leer'); }
+    const id = await storeResult(d, r.bytes, 'Zugeschnitten', true);
+    busy(false); await renderRecents(); haptic();
+    toast(`${r.changed} ${r.changed === 1 ? 'Seite' : 'Seiten'} zugeschnitten`);
+    openDoc(id);
+  } catch (e) { console.error(e); busy(false); toast('Zuschneiden hat nicht geklappt', true); }
+}
+
 // ----- PDF → Word -----
 function pdfToWordSheet() {
   return docPicker('PDF → Word', 'Text, Absätze, Spalten und Bilder werden als bearbeitbare Word-Datei (.docx) übernommen.', exportWord);
@@ -1184,6 +1212,7 @@ async function invoicesTool(opts = {}) {
   try {
     let files = opts.files;
     if (!files && !opts.docs) { files = await pickFiles('file-docs'); if (!files.length) return; }
+    dupState = newDupState();
     const { monthSort } = await import('./invoices.js');
     const { renderFiles } = await import('./files.js');
     await monthSort({ files: files || [], docs: opts.docs || [], ctx: { importAny, expandPicked, ocrDoc, ensureIndex, renderFiles, renderRecents } });
@@ -1688,6 +1717,7 @@ async function init() {
       busy(false); renderRecents(); return ids;
     },
   });
+  initDock({ openDoc, allDocs });
   initFiles({ openDoc, docMenu, docBytes, storeResult, onLock: () => hideDocs(isHidden), renderRecents, merge: ids => mergeFlow(ids, { onDone: () => { endSel(); renderRecents(); } }), importDocs: () => importPdfs(), importImages: () => runTool('imgscan'), scan: () => runTool('scan'), captureId: (f, c) => idCapture(f, c), invoices: invoicesTool });
   document.querySelectorAll('.tab').forEach(t => t.onclick = () => switchTab(t.dataset.tab));
   // Pull-to-Scan: ganz oben in „Dateien“ nach unten ziehen → Scanner (im offenen Ordner mit diesem Ziel)

@@ -201,3 +201,51 @@ export async function decryptPdf(bytes, password) {
   const doc = await C.PDFDocument.load(bytes, { password });
   return doc.save();
 }
+
+// ---------- Label / Kassenbon zuschneiden ----------
+// Jede Seite offscreen rendern, Bounding-Box aller nicht-weißen Pixel suchen (+ ca. 12 px Rand)
+// und die Seite per pdf-lib genau darauf beschneiden. Leere Seiten bleiben unverändert.
+export const LABEL_PAD = 12;
+
+export function inkBox(data, w, h, thr = 238) {
+  const rows = new Uint32Array(h), cols = new Uint32Array(w);
+  for (let y = 0, o = 0; y < h; y++) for (let x = 0; x < w; x++, o += 4) {
+    if (data[o + 3] > 8 && data[o] * 0.3 + data[o + 1] * 0.59 + data[o + 2] * 0.11 < thr) { rows[y]++; cols[x]++; }
+  }
+  const first = (a, n) => { for (let i = 0; i < n; i++) if (a[i] > 1) return i; return -1; };   // einzelne Staubpixel ignorieren
+  const last = (a, n) => { for (let i = n - 1; i >= 0; i--) if (a[i] > 1) return i; return -1; };
+  const t = first(rows, h), b = last(rows, h), l = first(cols, w), r = last(cols, w);
+  return t < 0 || l < 0 || b < t || r < l ? null : { l, t, r: r + 1, b: b + 1 };
+}
+
+export async function autoCropLabels(bytes, onProgress) {
+  const { loadPdf, closePdf } = await import('./pdfcore.js');
+  const { cropPdf } = await import('./pagetools.js');
+  const pdf = await loadPdf(bytes);
+  const crops = [];
+  let changed = 0;
+  try {
+    for (let i = 1; i <= pdf.numPages; i++) {
+      onProgress && onProgress(i, pdf.numPages);
+      const page = await pdf.getPage(i);
+      const v1 = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: Math.min(2, 2400 / Math.max(v1.width, v1.height)) });
+      const c = document.createElement('canvas');
+      c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      const box = inkBox(ctx.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+      const W = c.width, H = c.height;
+      c.width = c.height = 0;
+      if (!box) { crops.push(null); continue; }
+      const l = Math.max(0, box.l - LABEL_PAD), t = Math.max(0, box.t - LABEL_PAD);
+      const r = Math.min(W, box.r + LABEL_PAD), b = Math.min(H, box.b + LABEL_PAD);
+      const f = { l: l / W, t: t / H, r: (W - r) / W, b: (H - b) / H };
+      if ((r - l) * (b - t) > W * H * 0.97) { crops.push(null); continue; }     // schon randlos
+      crops.push(f); changed++;
+    }
+  } finally { closePdf(pdf); }
+  if (!changed) return { bytes: null, changed: 0, total: crops.length };
+  return { bytes: await cropPdf(bytes, crops), changed, total: crops.length };
+}
