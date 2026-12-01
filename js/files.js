@@ -129,7 +129,7 @@ export async function renderFiles() {
         <button class="fl-card" data-c="new"><span class="qt-ic c-green">${icon('folderPlus')}</span><span>Ordner erstellen</span></button>
       </div>
       ${oldMonths >= 2 ? `<button class="fl-wide fl-group" data-c="grp"><span class="qt-ic c-orange">${icon('folderMove')}</span><span class="fl-wide-t"><b>${oldMonths} Monatsordner zusammenfassen</b><small>In Jahresordner verschieben, z. B. „Ersatzteile 2026“ › „01 Januar“</small></span>${icon('chevronRight')}</button>` : ''}
-      <button class="fl-wide" data-c="inv"><span class="qt-ic c-green">${icon('calendar')}</span><span class="fl-wide-t"><b>Rechnungen nach Monat</b><small>Händler-Rechnungen importieren – automatisch in Monatsordner</small></span>${icon('chevronRight')}</button>
+      <button class="fl-wide" data-c="inv"><span class="qt-ic c-green">${icon('calendar')}</span><span class="fl-wide-t"><b>Rechnungen nach Monat</b><small>PDFs, Belegfotos oder ZIP importieren – automatisch in Monatsordner</small></span>${icon('chevronRight')}</button>
       <div class="section-row"><h2 class="section-title">Alle <span class="fl-count">(${docs.length})</span></h2></div>
       <div class="recent-list">
         ${top.map((f, i) => folderRow(f, count(f.id), i, subs(f.id))).join('')}

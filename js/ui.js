@@ -36,6 +36,12 @@ export function busy(on, text = 'Einen Moment …', opts = {}) {
       img.src = opts.scan;
     }
     busyEl.querySelector('.busy-text').textContent = text;   // nur Text tauschen – Spinner/Laser läuft weiter
+    // opts.progress (0…1): Fortschrittsbalken unter dem Text – bleibt stehen, bis busy(false)
+    if (typeof opts.progress === 'number') {
+      let bar = busyEl.querySelector('.busy-bar');
+      if (!bar) { bar = document.createElement('div'); bar.className = 'busy-bar'; bar.innerHTML = '<i></i>'; busyEl.querySelector('.busy-card').append(bar); }
+      bar.firstChild.style.width = `${Math.round(Math.max(0, Math.min(1, opts.progress)) * 100)}%`;
+    }
   } else if (busyEl) {
     busyStop?.(); busyStop = null;
     const b = busyEl; busyEl = null;

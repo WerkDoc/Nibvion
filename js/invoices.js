@@ -120,24 +120,50 @@ const textOf = d => (d.textIdx?.pages || []).slice(0, 3).join('\n');
 // ---------------------------------------------------------------------------------
 export async function monthSort({ docs = [], files = [], ctx }) {
   const list = [...docs];
-  // 1) Neue Dateien importieren (wie der normale Import)
+  const meta = { zips: 0, fromZip: 0 };
+  // 1) Neue Dateien importieren (wie der normale Import) – ZIP-Archive vorher lokal entpacken
   if (files.length) {
+    try { const z = await ctx.expandPicked(files); files = z.files; meta.zips = z.zips; meta.fromZip = z.fromZip; }
+    catch (e) { console.warn(e); busy(false); toast(e?.message?.includes('iOS') ? e.message : 'ZIP konnte nicht gelesen werden', true); return; }
+    if (!files.length) { busy(false); toast('Im ZIP wurden keine Rechnungen (PDF, JPG, PNG) gefunden', true); return; }
     let fails = 0;
-    for (let k = 0; k < files.length; k++) {
-      busy(true, `Rechnung ${k + 1} von ${files.length} wird importiert …`);
-      try { const id = await ctx.saveNewDoc(await files[k].arrayBuffer(), files[k].name); const d = id && await db.get('docs', id); if (d) list.push(d); }
+    const n = files.length, step = k => meta.zips
+      ? `${k} von ${n} Rechnungen aus ZIP verarbeitet`
+      : `Rechnung ${Math.min(k + 1, n)} von ${n} wird importiert …`;
+    for (let k = 0; k < n; k++) {
+      busy(true, step(k), { progress: k / n });
+      try { const id = await ctx.importAny(files[k]); const d = id && await db.get('docs', id); if (d) list.push(d); }
       catch (e) { console.warn(e); fails++; }
     }
-    busy(false);
-    if (fails) toast(`${fails} ${fails === 1 ? 'Datei' : 'Dateien'} übersprungen (keine PDF oder geschützt)`, true);
+    busy(true, step(n), { progress: 1 });
+    if (fails) toast(`${fails} ${fails === 1 ? 'Datei' : 'Dateien'} übersprungen (keine PDF oder defekt)`, true);
   }
-  if (!list.length) return;
+  if (!list.length) { busy(false); return; }
   // 2) Text sicherstellen + Datum/Betrag erkennen
-  busy(true, 'Rechnungsdaten werden gelesen …');
-  for (const d of list) { if (!d.textIdx) { try { await ctx.ensureIndex(d); } catch {} } }
+  for (let k = 0; k < list.length; k++) {
+    busy(true, `Rechnungsdatum wird gelesen … ${k + 1} von ${list.length}`, { progress: (k + 1) / list.length });
+    if (!list[k].textIdx) { try { await ctx.ensureIndex(list[k]); } catch {} }
+  }
   busy(false);
   const rows = list.map(d => analyze(d));
-  review(rows, ctx);
+  // 3) Aus ZIP: Scans/Belegfotos ohne Text gleich per Texterkennung (Tesseract) lesen
+  if (meta.zips) await ocrRows(rows.filter(r => !r.date && r.scan), ctx);
+  review(rows, ctx, meta);
+}
+
+/** Texterkennung für Zeilen ohne Text, danach Datum neu erkennen */
+async function ocrRows(todo, ctx) {
+  for (let k = 0; k < todo.length; k++) {
+    const label = `Texterkennung ${k + 1} von ${todo.length}`;
+    busy(true, label, { scan: todo[k].d.thumb, progress: k / todo.length });
+    try {
+      await ctx.ocrDoc(todo[k].d, { quiet: true, label });
+      const fresh = await db.get('docs', todo[k].d.id);
+      await ctx.ensureIndex(fresh);
+      Object.assign(todo[k], analyze(fresh));
+    } catch (e) { console.warn(e); }
+  }
+  busy(false);
 }
 
 function analyze(d) {
@@ -153,7 +179,7 @@ function analyze(d) {
   };
 }
 
-function review(rows, ctx) {
+function review(rows, ctx, meta = {}) {
   const st = { prefix: settings.get('invPrefix') ?? 'Ersatzteile', rename: settings.get('invRename') ?? true };
   sheet({
     title: 'Rechnungen nach Monat',
@@ -170,7 +196,7 @@ function review(rows, ctx) {
         const keys = [...groups.keys()].sort((a, b) => !a ? -1 : !b ? 1 : a.localeCompare(b));
         const dated = rows.filter(r => r.date).length, scans = rows.filter(r => !r.date && r.scan).length;
         host.innerHTML = `
-          <p class="inv-sum"><b>${rows.length} ${rows.length === 1 ? 'Rechnung' : 'Rechnungen'}</b> · ${keys.filter(Boolean).length} ${keys.filter(Boolean).length === 1 ? 'Monat' : 'Monate'}${dated < rows.length ? ` · <span class="inv-warn">${rows.length - dated} ohne Datum</span>` : ''}</p>
+          <p class="inv-sum"><b>${rows.length} ${rows.length === 1 ? 'Rechnung' : 'Rechnungen'}</b> · ${keys.filter(Boolean).length} ${keys.filter(Boolean).length === 1 ? 'Monat' : 'Monate'}${meta.zips ? ` · ${meta.fromZip} aus ${meta.zips === 1 ? 'ZIP' : `${meta.zips} ZIPs`}` : ''}${dated < rows.length ? ` · <span class="inv-warn">${rows.length - dated} ohne Datum</span>` : ''}</p>
           ${scans ? `<button class="inv-ocr" data-ocr>${icon('scan')}<span><b>${scans} ${scans === 1 ? 'Scan' : 'Scans'} ohne Text</b><small>Texterkennung starten, um das Datum zu finden</small></span>${icon('chevronRight')}</button>` : ''}
           ${keys.map(k => {
             const g = groups.get(k).sort((a, b) => (a.date || 0) - (b.date || 0));
@@ -207,25 +233,15 @@ function review(rows, ctx) {
           host.querySelectorAll('[data-ren] button').forEach(x => x.classList.toggle('on', x === b));
         });
         host.querySelector('[data-ocr]')?.addEventListener('click', async () => {
-          const todo = rows.filter(r => !r.date && r.scan);
-          for (let k = 0; k < todo.length; k++) {
-            busy(true, `Texterkennung ${k + 1} von ${todo.length} …`, { scan: todo[k].d.thumb });
-            try {
-              await ctx.ocrDoc(todo[k].d, { quiet: true });
-              const fresh = await db.get('docs', todo[k].d.id);
-              await ctx.ensureIndex(fresh);
-              Object.assign(todo[k], analyze(fresh));
-            } catch (e) { console.warn(e); }
-          }
-          busy(false); render();
+          await ocrRows(rows.filter(r => !r.date && r.scan), ctx);
+          render();
         });
         host.querySelector('[data-go]').onclick = async () => {
           settings.set('invPrefix', st.prefix.trim()); settings.set('invRename', st.rename);
           const n = await file(rows.filter(r => r.date), st);
           api.close();
           ctx.renderFiles?.(); ctx.renderRecents?.();
-          const left = rows.length - n.docs;
-          toast(`${n.docs} ${n.docs === 1 ? 'Rechnung' : 'Rechnungen'} in ${n.folders} Monatsordner abgelegt${left ? ` · ${left} ohne Datum` : ''}`);
+          summary(n, rows.length - n.docs, meta);
         };
       };
       render();
@@ -260,7 +276,7 @@ export async function groupOldMonthFolders() {
 /** Ordner anlegen/finden und Dokumente verschieben */
 async function file(rows, st) {
   const all = (await db.all('assets')).filter(a => a.kind === 'folder');
-  const used = new Set();
+  const used = new Set(), months = new Map();
   const live = id => all.some(x => x.id === id);
   const top = x => !x.parent || !live(x.parent);
   for (const r of rows) {
@@ -277,6 +293,9 @@ async function file(rows, st) {
     }
     if (!f) { f = { id: uid(), kind: 'folder', type: 'normal', name: mName, parent: y.id, created: Date.now() }; await db.put('assets', f); all.push(f); }
     used.add(f.id);
+    const key = iso(r.date).slice(0, 7);
+    const m = months.get(key) || { key, path: pathName(st.prefix, r.date), n: 0, sum: 0 };
+    m.n++; m.sum += r.amount || 0; months.set(key, m);
     const d = await db.get('docs', r.d.id) || r.d;
     d.folder = f.id; delete d.idCat;
     d.invDate = iso(r.date);
@@ -288,5 +307,22 @@ async function file(rows, st) {
     await db.put('docs', d);
   }
   haptic();
-  return { docs: rows.length, folders: used.size };
+  return { docs: rows.length, folders: used.size, months: [...months.values()].sort((a, b) => a.key.localeCompare(b.key)) };
+}
+
+/** Kompakte Übersicht nach dem Ablegen: wie viele Rechnungen in welchem Monat */
+function summary(n, left, meta = {}) {
+  const total = n.months.reduce((s, m) => s + m.sum, 0);
+  sheet({
+    title: 'Rechnungen abgelegt',
+    html: `<div class="inv inv-done">
+      <div class="inv-ok">${icon('check')}</div>
+      <p class="inv-sum"><b>${n.docs} ${n.docs === 1 ? 'Rechnung' : 'Rechnungen'}</b> in ${n.folders} Monatsordner${meta.zips ? ` · ${meta.fromZip} aus ${meta.zips === 1 ? 'ZIP' : `${meta.zips} ZIPs`}` : ''}${total ? ` · ${eur(total)}` : ''}</p>
+      <div class="inv-grp"><div class="inv-sumlist">${n.months.map((m, i) => `
+        <div class="inv-mrow" style="--i:${i}">${icon('folder')}<b>${esc(m.path)}</b><span>${m.sum ? `${eur(m.sum)} · ` : ''}<em>${m.n}</em></span></div>`).join('')}
+      </div></div>
+      ${left ? `<p class="inv-sum"><span class="inv-warn">${left} ohne Datum</span> – ${left === 1 ? 'liegt' : 'liegen'} weiter in „Dateien“</p>` : ''}
+      <button class="btn primary" data-ok>Fertig</button></div>`,
+    onMount(el, api) { el.querySelector('[data-ok]').onclick = () => { haptic(); api.close(); }; },
+  });
 }
