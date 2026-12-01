@@ -24,6 +24,7 @@ import { initIncoming } from './incoming.js';
 import { initPageOrder, duplexSheet, blankTool } from './pageorder.js';
 import { initLayout, spreadSheet, posterSheet } from './layout.js';
 import { isHidden, visibleDocs } from './lock.js';
+import { initPullScan } from './pullscan.js';
 import { initFiles, leaveFiles, endSel, selecting, renderFiles, fileTarget, moveDocSheet, ensureIdFolder, idCat, ID_CATS, tagSheet } from './files.js';
 import { initLinks, linksSheet } from './links.js';
 import { renameSheet } from './titles.js';
@@ -31,7 +32,7 @@ import { saveCard } from './savecard.js';
 import { lockSvg, vaultLock } from './vaultlock.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.83.0';
+export const VERSION = '1.84.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -600,7 +601,8 @@ function runTool(id) {
 // Scan: Live-Kamera mit Rahmenerkennung, danach Vollbild-Ansicht (scanreview.js).
 async function imageSheet(kind, camOpts = {}) {
   const items = [];
-  let liveFailed = false, camMode = null, idType = null, signAfter = false, saveOpts = {};
+  // camOpts.target: Zielordner fest vorgeben (Pull-to-Scan im Ordner), unabhängig vom späteren Tab
+  let liveFailed = false, camMode = null, idType = null, signAfter = false, saveOpts = camOpts.target?.folder ? { ...camOpts.target } : {};
   let prefix = kind === 'images' ? 'Bilder' : 'Scan', doneMsg = null;
   if (kind === 'images') {
     const fs = camOpts.files || await pickFiles('file-img'); if (!fs.length) return;
@@ -1647,6 +1649,13 @@ async function init() {
   });
   initFiles({ openDoc, docMenu, docBytes, storeResult, onLock: () => hideDocs(isHidden), renderRecents, merge: ids => mergeFlow(ids, { onDone: () => { endSel(); renderRecents(); } }), importDocs: () => importPdfs(), importImages: () => runTool('imgscan'), scan: () => runTool('scan'), captureId: (f, c) => idCapture(f, c), invoices: invoicesTool });
   document.querySelectorAll('.tab').forEach(t => t.onclick = () => switchTab(t.dataset.tab));
+  // Pull-to-Scan: ganz oben in „Dateien“ nach unten ziehen → Scanner (im offenen Ordner mit diesem Ziel)
+  initPullScan({
+    list: document.getElementById('files-list'), host: document.getElementById('view-files'), icon, haptic,
+    blocked: () => selecting() || document.body.matches('.in-editor, .fk-open, .spl-open, .lt-open') ||
+      !!document.querySelector('.backdrop, .sheet, .busy, .cam-wrap, .rv-wrap, .spl, .lt'),
+    scan: () => { const t = fileTarget(); imageSheet('scan', t ? { target: t } : {}); },
+  });
   document.addEventListener('click', e => {
     const a = e.target.closest('[data-action]')?.dataset.action;
     if (a === 'import') importPdfs();

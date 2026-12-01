@@ -2954,3 +2954,22 @@ canvas.crumbs { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index:
 .back-pill.bump { animation: bpBump .38s var(--ease); }
 @keyframes bpBump { 40% { transform: translate3d(-50%, -3px, 0) scale(1.05); } }
 @media (prefers-reduced-motion: reduce) { .back-pill { transition: opacity .15s; transform: translate3d(-50%, 0, 0); } .back-pill.bump { animation: none; } }
+
+/* ================= v1.84 – Pull-to-Scan: Gummiband-Kamera-Zug unter „Dateien“ ================= */
+#files-list { position: relative; overscroll-behavior-y: contain; }
+#view-files.ps-on { overflow: hidden; }
+.ps { position: absolute; left: 0; right: 0; top: 0; height: 190px; pointer-events: none; opacity: 0; contain: layout style; }
+.ps-band { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 2px 6px rgba(255,106,91,.5)); }
+.ps-band path { fill: none; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.ps-line { stroke: var(--accent); stroke-width: 2.5; }
+.ps-glow { stroke: var(--accent); stroke-width: 8; opacity: .16; }
+.ps-cam { position: absolute; left: 50%; top: 0; width: 44px; height: 44px; transform-origin: 50% 50%; will-change: transform, opacity; }
+.ps-ring { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; background: var(--card); color: var(--accent);
+  border: 2px solid var(--accent); box-shadow: 0 6px 18px -6px rgba(255,106,91,.55); transition: background .2s var(--ease), color .2s var(--ease), box-shadow .2s var(--ease); }
+.ps-ring .ico { width: 21px; height: 21px; }
+.ps.armed .ps-ring { background: var(--grad); color: #fff; border-color: transparent; box-shadow: 0 0 0 6px rgba(255,106,91,.18), 0 10px 26px -6px rgba(255,106,91,.75); }
+.ps.armed .ps-line { stroke-width: 3; }
+.ps.armed .ps-glow { opacity: .38; }
+.ps-hint { position: absolute; left: 50%; top: 0; white-space: nowrap; font-size: 12px; font-weight: 600; letter-spacing: .1px; color: var(--text2); will-change: transform, opacity; }
+.ps.armed .ps-hint { color: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .ps-ring { transition: none; } }
