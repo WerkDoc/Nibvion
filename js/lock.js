@@ -10,7 +10,7 @@
 import { db, onDbChange } from './db.js';
 import { icon } from './icons.js';
 import { sheet, toast, haptic, esc } from './ui.js';
-import { springFrames, reducedMotion } from './fx.js';
+import { lockSvg, vaultLock } from './vaultlock.js';
 
 const ITER = 150000;
 const locked = new Set();          // Ordner-IDs mit Sperre
@@ -108,13 +108,13 @@ function bioVerify(credId) {
  * pinPad({ title, sub, len, check(code) → Promise<true|string>, bio: { label, run() → Promise<bool> } })
  * check gibt true (ok) oder eine Fehlermeldung zurück. → Promise<boolean>
  */
-function pinPad({ title, sub = '', len = 4, check, bio = null, autoBio = null }) {
+function pinPad({ title, sub = '', len = 4, check, bio = null, autoBio = null, setup = false }) {
   return new Promise(res => {
     let code = '', busyNow = false, ok = false, kb = null;
     sheet({
       title: '', noHead: true,
       html: `<div class="pin">
-        <div class="pin-lock">${icon('lock')}</div>
+        <div class="pin-lock">${lockSvg()}</div>
         <h3 class="pin-t">${esc(title)}</h3><p class="pin-s" data-sub>${esc(sub)}</p>
         <div class="pin-dots" data-dots>${'<i></i>'.repeat(len)}</div>
         <div class="pin-pad no-swipe">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-n="${n}">${n}</button>`).join('')}
@@ -123,28 +123,39 @@ function pinPad({ title, sub = '', len = 4, check, bio = null, autoBio = null })
           <button class="pin-fn" data-del aria-label="Löschen">${icon('chevronLeft')}</button></div>
         <button class="pin-cancel" data-cancel>Abbrechen</button></div>`,
       onMount(el, api) {
-        const dots = el.querySelector('[data-dots]'), subEl = el.querySelector('[data-sub]');
-        const paint = () => dots.querySelectorAll('i').forEach((d, i) => d.classList.toggle('on', i < code.length));
-        const shake = msg => {
-          haptic(); try { navigator.vibrate?.([30, 40, 30]); } catch {}
-          subEl.textContent = msg; subEl.classList.add('err');
-          if (!reducedMotion() && dots.animate) {
-            const sp = springFrames({ stiffness: 700, damping: 9, velocity: 40 }, v => ({ transform: `translateX(${((1 - v) * 18).toFixed(2)}px)` }), 40);
-            dots.animate(sp.frames, { duration: sp.ms });
-          }
-          code = ''; setTimeout(paint, 120);
+        const dots = el.querySelector('[data-dots]'), subEl = el.querySelector('[data-sub]'), lk = vaultLock(el);
+        const paint = () => {
+          dots.querySelectorAll('i').forEach((d, i) => d.classList.toggle('on', i < code.length));
+          lk.progress(code.length / len);
         };
-        const done = () => { ok = true; dots.classList.add('ok'); haptic(); setTimeout(() => api.close(), reducedMotion() ? 0 : 260); };
-        const press = async n => {
-          if (busyNow || code.length >= len) return;
-          code += n; haptic(); paint(); subEl.classList.remove('err');
-          if (code.length < len) return;
+        // Falsch: Schloss + Punkte schütteln, danach Eingabe und Bügel sauber zurücksetzen
+        const shake = async msg => {
           busyNow = true;
-          try { const r = await check(code, { shake, done }); if (r === true) done(); else if (typeof r === 'string') shake(r); }
-          finally { busyNow = false; }
+          subEl.textContent = msg; subEl.classList.add('err');
+          await lk.fail(dots);
+          code = ''; paint(); busyNow = false;
+        };
+        // Richtig: Bügel schnappt auf (beim Festlegen: zu), Glow – dann öffnet sich der Ordner
+        const done = async () => {
+          if (ok || api.closed) return;
+          ok = true; busyNow = true; dots.classList.add('ok'); subEl.classList.remove('err');
+          if (!setup) subEl.textContent = 'Entsperrt';
+          lk.progress(1);
+          await lk.success({ shut: setup });
+          api.close();
+        };
+        const press = async n => {
+          if (busyNow || ok || code.length >= len) return;
+          code += n; paint(); subEl.classList.remove('err');
+          lk.tick(dots.children[code.length - 1]);
+          if (code.length < len) return;
+          busyNow = true; lk.busy(true);
+          let r;
+          try { r = await check(code, { shake, done }); } finally { lk.busy(false); busyNow = false; }
+          if (r === true) done(); else if (typeof r === 'string') shake(r);
         };
         el.querySelectorAll('[data-n]').forEach(b => b.onclick = () => press(b.dataset.n));
-        el.querySelector('[data-del]').onclick = () => { if (code) { code = code.slice(0, -1); haptic(); paint(); } };
+        el.querySelector('[data-del]').onclick = () => { if (code && !busyNow) { code = code.slice(0, -1); haptic(); paint(); } };
         el.querySelector('[data-cancel]').onclick = () => api.close();
         const runBio = p => (p || bio.run()).then(r => { if (r) done(); }).catch(() => { subEl.textContent = 'Bitte PIN eingeben'; });
         el.querySelector('[data-bio]')?.addEventListener('click', () => runBio());
@@ -181,10 +192,10 @@ export function unlockFolder(f) {
 // ---------- Einrichten / Verwalten ----------
 async function choosePin(len, wantBio, f) {
   let first = null, cred = null;
-  const a = await pinPad({ title: 'Neuen PIN festlegen', sub: `${len} Ziffern für „${f.name}“`, len, check: async c => { first = c; return true; } });
+  const a = await pinPad({ title: 'Neuen PIN festlegen', sub: `${len} Ziffern für „${f.name}“`, len, setup: true, check: async c => { first = c; return true; } });
   if (!a) return null;
   const b = await pinPad({
-    title: 'PIN bestätigen', sub: 'Bitte noch einmal eingeben', len,
+    title: 'PIN bestätigen', sub: 'Bitte noch einmal eingeben', len, setup: true,
     async check(c) {
       if (c !== first) return 'Stimmt nicht überein – nochmal';
       // Face ID direkt aus diesem Tipp heraus einrichten (iOS verlangt eine Nutzeraktion)
