@@ -8,6 +8,7 @@ import { isDeleted, moveToTrash, TRASH_DAYS } from './trash.js';
 import { shareBytes, downloadBytes } from './editor.js';
 import { visibleDocs, isLockedFolder, isOpenFolder, unlockFolder, leftFolder, lockSheet, onLockChange, refreshLocks, folderChain } from './lock.js';
 import { springFrames, reducedMotion } from './fx.js';
+import { bindFolderFan } from './folderfan.js';
 
 export const ID_CATS = [
   { id: 'idcard', label: 'ID-Karte', sub: 'Personalausweis', icon: 'user', c: 'c-blue', sides: 2 },
@@ -219,7 +220,20 @@ function bindFolderRows(list, fs) {
     r.querySelector('[data-open]').onclick = go;
     r.querySelector('.fl-ic').onclick = go;
     r.querySelector('[data-fmore]').onclick = () => folderMenu(f);
+    // Lange drücken → Dokument-Fächer (nur normale, nicht gesperrte Ordner)
+    if (f.type !== 'id') bindFolderFan(r, {
+      anchor: r.querySelector('.fl-ic'),
+      locked: () => isLockedFolder(f.id) && !isOpenFolder(f.id),
+      getDocs: () => fanDocs(f, fs),
+      openDoc: id => ctx.openDoc(id),
+    });
   });
+}
+// Bis zu 4 PDFs: erst direkt im Ordner, dann aus Unterordnern (gesperrte bleiben verborgen)
+async function fanDocs(f, fs) {
+  const docs = await liveDocs(), t = subtree(fs, f.id);
+  const byNew = a => a.sort((x, y) => (y.updated || 0) - (x.updated || 0));
+  return [...byNew(docs.filter(d => d.folder === f.id)), ...byNew(docs.filter(d => d.folder !== f.id && t.has(d.folder)))].slice(0, 4);
 }
 
 function filterBar(docs, fs) {

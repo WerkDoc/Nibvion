@@ -2989,3 +2989,31 @@ canvas.crumbs { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index:
 .ps-hint { position: absolute; left: 50%; top: 0; white-space: nowrap; font-size: 12px; font-weight: 600; letter-spacing: .1px; color: var(--text2); will-change: transform, opacity; }
 .ps.armed .ps-hint { color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .ps-ring { transition: none; } }
+
+/* ===== Ordner-Fächer (Live-Folder-Fan) ===== */
+.fl-row { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.fl-row .fl-ic { transition: transform .25s var(--spring); }
+.fl-row.ff-hold .fl-ic { transform: scale(1.08); }
+.ff-root { position: fixed; inset: 0; z-index: 450; touch-action: none; -webkit-touch-callout: none; }
+.ff-scrim { position: absolute; inset: 0; background: rgba(8,9,11,.34); }
+.ff-card { position: absolute; width: 66px; height: 88px; border-radius: 9px; background: #fff center top / cover no-repeat; border: 0; padding: 0; overflow: hidden;
+  box-shadow: 0 0 0 .5px rgba(0,0,0,.2), 0 10px 24px rgba(0,0,0,.4); will-change: transform, opacity; -webkit-tap-highlight-color: transparent; }
+.ff-card:active { filter: brightness(.92); }
+.ff-name { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 4px 3px; font-size: 8.5px; line-height: 1.15; font-weight: 650; color: #fff; text-align: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background: linear-gradient(transparent, rgba(0,0,0,.65)); }
+.fl-lock.ff-deny { animation: ffDeny .5s var(--ease); }
+@keyframes ffDeny { 0%,100% { transform: translateX(0) scale(1); } 20% { transform: translateX(-3px) scale(1.18); } 40% { transform: translateX(3px) scale(1.18); } 60% { transform: translateX(-2px); } 80% { transform: translateX(1px); } }
+@media (prefers-reduced-motion: reduce) {
+  .fl-row .fl-ic { transition: none; } .fl-row.ff-hold .fl-ic { transform: none; }
+  .fl-lock.ff-deny { animation: none; box-shadow: 0 0 0 2.5px var(--bg), 0 0 0 5px var(--accent); }
+}
+
+/* ===== Smart-Chips (Auto-Renamer) ===== */
+.sm-host:empty { display: none; }
+.sm-label { display: flex; align-items: center; gap: 6px; margin: 12px 2px 6px; font-size: 12px; font-weight: 650; color: var(--text2); text-transform: uppercase; letter-spacing: .04em; }
+.sm-label .ico { width: 14px; height: 14px; color: var(--accent); }
+.sm-chips { display: flex; flex-direction: column; gap: 6px; }
+.sm-chip { display: block; max-width: 100%; padding: 10px 14px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); border: 1px solid transparent; font-size: 14px; font-weight: 600; text-align: left; animation: fadeUp .3s var(--ease) both; transition: transform .2s var(--spring), background .2s, border-color .2s; }
+.sm-chip span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-chip:active { transform: scale(.97); }
+.sm-chip.on { border-color: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .sm-chip { animation: none; transition: none; } .sm-chip:active { transform: none; } }
