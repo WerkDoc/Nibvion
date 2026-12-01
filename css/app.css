@@ -3062,3 +3062,20 @@ canvas.crumbs { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index:
 .unitbub button.done i { color: #6be3a0; opacity: 1; }
 .unitbub .ico { width: 15px; height: 15px; }
 .ub-note { font-size: 10.5px; opacity: .5; padding: 0 10px 3px; }
+
+/* DIN-Lang-Brieffenster-Hilfslinie (Editor) */
+svg.guides .dinwin { fill: rgba(255,106,91,.06); stroke: var(--accent); stroke-width: 1; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; opacity: 0; transition: opacity .25s var(--ease); }
+svg.guides .dinwin.on { opacity: .8; }
+@media (prefers-reduced-motion: reduce) { svg.guides .dinwin { transition: none; } }
+
+/* Kamera-Wasserwaage (Scan): Fadenkreuz + Neigungspunkt, rastet bei ±2° grün ein */
+.cam-level { position: absolute; left: 50%; top: 50%; width: 96px; height: 96px; margin: -48px 0 0 -48px; pointer-events: none; color: var(--accent); transition: color .25s var(--ease); z-index: 4; }
+.cam-level .cl-h, .cam-level .cl-v { position: absolute; background: currentColor; opacity: .85; border-radius: 1px; box-shadow: 0 0 3px rgba(0,0,0,.45); }
+.cam-level .cl-h { left: 0; right: 0; top: 50%; height: 1.5px; }
+.cam-level .cl-v { top: 0; bottom: 0; left: 50%; width: 1.5px; }
+.cam-level .cl-ring { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; border: 1.5px solid currentColor; border-radius: 50%; box-shadow: 0 0 3px rgba(0,0,0,.45); background: rgba(0,0,0,.18); }
+.cam-level .cl-dot { position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 6px rgba(0,0,0,.5); transition: transform .12s var(--ease), background .25s; will-change: transform; }
+.cam-level .cl-val { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); margin-top: 6px; font: 600 12px/1 inherit; font-style: normal; white-space: nowrap; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.7); }
+.cam-level.ok { color: var(--ok); }
+.cam-level.ok .cl-ring { transform: scale(1.12); transition: transform .2s var(--ease); }
+@media (prefers-reduced-motion: reduce) { .cam-level .cl-dot, .cam-level.ok .cl-ring { transition: none; } }

@@ -100,6 +100,7 @@ export function liveScanner({ startCount = 0, mode: startMode = 'scan', idType: 
         <div class="cam-qrbox"><i></i><i></i><i></i><i></i><b></b></div>
         <div class="cam-stamp"><div class="cs-time"></div><div class="cs-date"></div></div>
         <div class="cam-flash"></div>
+        <div class="cam-level" hidden aria-hidden="true"><i class="cl-h"></i><i class="cl-v"></i><span class="cl-ring"></span><b class="cl-dot"></b><em class="cl-val"></em></div>
         <div class="cam-idtypes">${ID_TYPES.map(t => `<button data-idt="${t.id}">${t.label}</button>`).join('')}</div>
         <div class="cam-hint">Dokument ins Bild halten</div>
         <div class="cam-qrres" hidden><div class="cqr-txt"></div><div class="cqr-btns"><button data-qcopy>${icon('copy')} Kopieren</button><button data-qopen>${icon('share')} Öffnen</button><button data-qagain>Weiter scannen</button></div></div>
@@ -123,6 +124,33 @@ export function liveScanner({ startCount = 0, mode: startMode = 'scan', idType: 
     const doneBtn = wrap.querySelector('.cam-done');
     video.srcObject = stream;
     try { await video.play(); } catch {}
+
+    // Wasserwaage: Fadenkreuz + Neigungspunkt (DeviceOrientation). Rastet bei ±2° magnetisch ein (Koralle → Grün)
+    const lvl = wrap.querySelector('.cam-level'), lvDot = lvl.querySelector('.cl-dot'), lvVal = lvl.querySelector('.cl-val');
+    let lvOn = false, lvLock = false, lvX = 0, lvY = 0, lvFirst = true;
+    const onTilt = e => {
+      if (e.beta == null || e.gamma == null) return;
+      // flach über dem Dokument (beta≈0) oder aufrecht vor einer Wand (beta≈90)
+      const ty = e.beta > 60 ? e.beta - 90 : e.beta < -60 ? e.beta + 90 : e.beta, tx = e.gamma;
+      if (lvFirst) { lvX = tx; lvY = ty; lvFirst = false; lvl.hidden = false; }
+      lvX += (tx - lvX) * 0.35; lvY += (ty - lvY) * 0.35;
+      const dev = Math.hypot(lvX, lvY);
+      const was = lvLock;
+      lvLock = dev <= (was ? 3 : 2);                       // Hysterese gegen Flackern
+      const k = lvLock ? 0 : Math.min(1, 38 / Math.max(1, dev * 4));
+      lvDot.style.transform = `translate(${(lvX * 4 * k).toFixed(1)}px,${(lvY * 4 * k).toFixed(1)}px)`;
+      lvl.classList.toggle('ok', lvLock);
+      lvVal.textContent = lvLock ? 'Waagerecht' : dev.toFixed(1).replace('.', ',') + '°';
+      if (lvLock && !was) haptic();
+    };
+    const lvStart = () => { if (lvOn || !wrap.isConnected || wrap.classList.contains('out')) return; lvOn = true; addEventListener('deviceorientation', onTilt); };
+    const lvAsk = () => {
+      const DOE = window.DeviceOrientationEvent; if (!DOE || lvOn) return;
+      if (typeof DOE.requestPermission === 'function') DOE.requestPermission().then(r => { if (r === 'granted') lvStart(); }).catch(() => {});
+      else lvStart();
+    };
+    if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission !== 'function' && matchMedia('(pointer: coarse)').matches) lvStart();
+    else wrap.addEventListener('pointerdown', lvAsk, { once: true });         // iOS: Freigabe nur nach einem Tipp
 
     // Licht (nur wenn die Kamera es anbietet)
     try {
@@ -384,6 +412,7 @@ export function liveScanner({ startCount = 0, mode: startMode = 'scan', idType: 
 
     const close = v => {
       running = false;
+      removeEventListener('deviceorientation', onTilt);
       document.body.classList.remove('cam-open');
       try { stream.getTracks().forEach(t => t.stop()); } catch {}
       wrap.classList.add('out');

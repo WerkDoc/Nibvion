@@ -2,6 +2,7 @@
 import { icon, hydrateIcons } from './icons.js';
 import { esc, today } from './ui.js';
 import { shine } from './fx.js';
+import { smoothAt } from './inksmooth.js';
 
 export const INK_COLORS = ['#111318', '#1d3fae', '#c62828'];
 
@@ -59,7 +60,7 @@ export function signaturePad(title = 'Neue Unterschrift') {
     cv.addEventListener('pointerdown', e => {
       cv.setPointerCapture(e.pointerId);
       const p = pos(e); p.w = 2.6;
-      cur = { color, pts: [p], v: 0 }; strokes.push(cur); ph.style.opacity = 0;
+      cur = { color, pts: [p], v: 0, raw: [[p.x, p.y]] }; strokes.push(cur); ph.style.opacity = 0;
       ctx.fillStyle = color; ctx.beginPath(); ctx.arc(p.x, p.y, 1.1, 0, 7); ctx.fill();
     });
     cv.addEventListener('pointermove', e => {
@@ -68,6 +69,7 @@ export function signaturePad(title = 'Neue Unterschrift') {
       const from = cur.pts.length;
       for (const ev of evs) {
         const p = pos(ev), l = cur.pts[cur.pts.length - 1];
+        cur.raw.push([p.x, p.y]); const sm = smoothAt(cur.raw); p.x = sm[0]; p.y = sm[1];   // Handschrift-Glätter
         const d = Math.hypot(p.x - l.x, p.y - l.y); if (d < 1.2) continue;
         // Füller-Effekt: geglättete Geschwindigkeit → langsam = satter, schnell = feiner Strich
         cur.v = cur.v * 0.7 + (d / Math.max(1, p.t - l.t)) * 0.3;
