@@ -28,9 +28,10 @@ import { initFiles, leaveFiles, endSel, selecting, renderFiles, fileTarget, move
 import { initLinks, linksSheet } from './links.js';
 import { renameSheet } from './titles.js';
 import { saveCard } from './savecard.js';
+import { lockSvg, vaultLock } from './vaultlock.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.82.0';
+export const VERSION = '1.83.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -57,37 +58,60 @@ async function saveNewDoc(bytes, name, opts = {}) {
   return id;
 }
 
-// Geschützte PDF: Passwort abfragen und entsperrte Kopie speichern
+// Geschützte PDF: Passwort abfragen – geprüft wird direkt im Dialog (Schloss schnappt auf bzw.
+// schüttelt), danach wird die entsperrte Kopie gespeichert
 async function importLocked(buf, name) {
-  for (let tries = 0; tries < 3; tries++) {
-    busy(false);
-    const pw = await passwordPrompt(name, tries > 0);
-    if (pw == null) return null;
-    busy(true, 'PDF wird entsperrt …');
-    try {
-      const { decryptPdf } = await import('./tools.js');
-      return await saveNewDoc(await decryptPdf(buf, pw), name);
-    } catch (e) { console.warn(e); }
-  }
-  busy(false); toast('Passwort falsch', true);
-  return null;
+  busy(false);
+  const { decryptPdf } = await import('./tools.js');
+  const plain = await passwordPrompt(name, async pw => { try { return await decryptPdf(buf, pw); } catch (e) { console.warn(e); return null; } });
+  if (!plain) return null;
+  busy(true, 'PDF wird gespeichert …');
+  return saveNewDoc(plain, name);
 }
 
-function passwordPrompt(name, wrong) {
+function passwordPrompt(name, unlock) {
   return new Promise(res => {
-    let out = null;
+    let out = null, fails = 0;
     sheet({
-      title: 'Geschützte PDF',
-      html: `<p style="color:var(--text2);margin:0 2px 12px;line-height:1.45">„${esc(name)}“ ist mit einem Passwort geschützt.${wrong ? ' <b style="color:var(--danger)">Das Passwort war falsch.</b>' : ''} Nach dem Entsperren wird die PDF ohne Passwort in Nibvion gespeichert.</p>
-        <input class="field" type="password" data-in placeholder="Passwort" autocomplete="off">
-        <div class="btn-row"><button class="btn" data-c>Abbrechen</button><button class="btn primary" data-ok>${icon('unlock')} Entsperren</button></div>`,
+      title: '', noHead: true,
+      html: `<div class="pin pw">
+        <div class="pin-lock">${lockSvg()}</div>
+        <h3 class="pin-t">Geschützte PDF</h3>
+        <p class="pin-s" data-sub>„${esc(name)}“ ist mit einem Passwort geschützt. Nach dem Entsperren wird die PDF ohne Passwort in Nibvion gespeichert.</p>
+        <span class="vl-field" data-wrap><input class="field" type="password" data-in placeholder="Passwort" autocomplete="off"></span>
+        <div class="btn-row"><button class="btn" data-c>Abbrechen</button><button class="btn primary" data-ok>${icon('unlock')} Entsperren</button></div></div>`,
       onMount(el, api) {
-        const inp = el.querySelector('[data-in]');
+        const inp = el.querySelector('[data-in]'), wrap = el.querySelector('[data-wrap]'), sub = el.querySelector('[data-sub]');
+        const okBtn = el.querySelector('[data-ok]'), lk = vaultLock(el);
+        let working = false, last = 0;
         setTimeout(() => inp.focus(), 350);
-        const ok = () => { if (!inp.value) return; out = inp.value; api.close(); };
+        // Jedes Zeichen hebt den Bügel ein Stück (voll bei 8 Zeichen) und federt das Feld
+        inp.oninput = () => {
+          const n = inp.value.length;
+          lk.progress(Math.min(1, n / 8));
+          if (n > last) lk.tick(wrap);
+          last = n; sub.classList.remove('err');
+        };
+        const ok = async () => {
+          if (!inp.value || working) return;
+          working = true; okBtn.disabled = true; lk.busy(true);
+          const r = await unlock(inp.value);
+          if (api.closed) return;
+          if (r) {
+            out = r; lk.progress(1); sub.textContent = 'Entsperrt'; sub.classList.remove('err');
+            await lk.success();
+            api.close(); return;
+          }
+          fails++;
+          sub.textContent = fails > 2 ? `Das Passwort war falsch (${fails}. Versuch).` : 'Das Passwort war falsch.';
+          sub.classList.add('err');
+          await lk.fail(wrap);
+          inp.value = ''; last = 0; working = false; okBtn.disabled = false;
+          inp.focus();
+        };
         inp.onkeydown = e => { if (e.key === 'Enter') ok(); };
         el.querySelector('[data-c]').onclick = () => api.close();
-        el.querySelector('[data-ok]').onclick = ok;
+        okBtn.onclick = ok;
       },
       onClose: () => res(out),
     });

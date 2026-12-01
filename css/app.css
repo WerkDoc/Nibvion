@@ -2008,7 +2008,55 @@ body.selecting .bottom-space { height: 150px; }
 .lk-on .ico { width: 18px; height: 18px; }
 .pin { display: flex; flex-direction: column; align-items: center; padding: 10px 0 4px; }
 .pin-lock { width: 58px; height: 58px; border-radius: 18px; display: grid; place-items: center; background: var(--grad); color: #fff; box-shadow: 0 10px 26px rgba(255,106,91,.35); animation: pinIn .5s var(--spring) both; }
-.pin-lock .ico { width: 28px; height: 28px; }
+.pin-lock { position: relative; isolation: isolate; }
+/* Kinetische Tresor-Entsperrung: Körper + Bügel, nur transform/opacity (GPU) */
+.vl { display: grid; place-items: center; --vl-p: 0; }
+.vl-svg { width: 30px; height: 35px; overflow: visible; display: block; }
+.vl-key { fill: #ff6a5b; }
+.vl-shackle { transform-box: view-box; transform-origin: 15px 27px; transform: translate3d(0, calc(var(--vl-p) * -3.5px), 0); transition: transform .26s var(--spring); will-change: transform; }
+.vl.open .vl-shackle { transform: translate3d(0, -7px, 0) rotate(-20deg); transition: transform .28s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.vl.shut .vl-shackle { transform: translate3d(0, 0, 0); transition: transform .28s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.vl.tick .vl-svg { animation: vlTick .32s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.vl.busy .vl-svg { animation: vlBusy 1s ease-in-out infinite; }
+@keyframes vlTick { 0% { transform: scale(1); } 40% { transform: scale(1.07); } 100% { transform: scale(1); } }
+@keyframes vlBusy { 50% { opacity: .62; } }
+.pin-lock::before, .pin-lock::after { content: ''; position: absolute; pointer-events: none; z-index: -1; opacity: 0; }
+.pin-lock::before { inset: 0; border-radius: inherit; background: var(--danger); }
+.pin-lock::after { inset: -34px; border-radius: 50%; background: radial-gradient(circle, rgba(255,122,91,.6) 0%, rgba(255,106,91,.22) 38%, rgba(255,106,91,0) 68%); transform: scale(.35); }
+.pin-lock.vl-glow::after { animation: vlGlow .62s cubic-bezier(.2,.8,.3,1); }
+@keyframes vlGlow { 0% { opacity: 0; transform: scale(.35); } 30% { opacity: 1; } 100% { opacity: 0; transform: scale(1.5); } }
+/* Fehler: gedämpftes iOS-Schütteln + Aufblitzen */
+.vl-shake { animation: vlShake .44s cubic-bezier(.36,.07,.19,.97); }
+.pin-lock.vl-shake::before { animation: vlFlash .44s ease-out; }
+@keyframes vlShake { 0%, 100% { transform: translate3d(0,0,0); } 12% { transform: translate3d(-11px,0,0); } 27% { transform: translate3d(9px,0,0); } 42% { transform: translate3d(-6px,0,0); } 57% { transform: translate3d(4px,0,0); } 72% { transform: translate3d(-2px,0,0); } 86% { transform: translate3d(1px,0,0); } }
+@keyframes vlFlash { 0% { opacity: 0; } 18% { opacity: .9; } 100% { opacity: 0; } }
+.pin-dots.vl-shake i.on { background: var(--danger); border-color: var(--danger); }
+.pin-dots i { position: relative; }
+.pin-dots i::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; background: radial-gradient(circle, rgba(255,106,91,.55), rgba(255,106,91,0) 70%); opacity: 0; pointer-events: none; }
+.pin-dots i.vl-pop { animation: vlPop .36s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.pin-dots i.vl-pop::after { animation: vlHalo .42s ease-out; }
+@keyframes vlPop { 0% { transform: scale(.6); } 55% { transform: scale(1.38); } 100% { transform: scale(1.12); } }
+@keyframes vlHalo { 0% { opacity: 0; transform: scale(.5); } 35% { opacity: 1; } 100% { opacity: 0; transform: scale(1.5); } }
+/* Passwort-Dialog */
+.pin.pw .pin-s { line-height: 1.45; }
+.vl-field { display: block; position: relative; width: 100%; margin-top: 18px; isolation: isolate; }
+.vl-field::after { content: ''; position: absolute; inset: -3px; border-radius: 15px; border: 2px solid #ff6a5b; opacity: 0; pointer-events: none; }
+.vl-field.vl-pop::after { animation: vlRing .38s ease-out; }
+.vl-field.vl-shake::after { border-color: var(--danger); animation: vlFlash .44s ease-out; }
+.vl-field.vl-shake .field { border-color: var(--danger); }
+@keyframes vlRing { 0% { opacity: .85; transform: scale(.985); } 100% { opacity: 0; transform: scale(1.02); } }
+.pin.pw .btn-row { width: 100%; margin-top: 16px; }
+@media (prefers-reduced-motion: reduce) {
+  .vl-shackle, .vl.open .vl-shackle, .vl.shut .vl-shackle { transform: none; transition: opacity .25s ease; opacity: calc(1 - var(--vl-p) * .3); }
+  .vl.open .vl-shackle { opacity: .35; }
+  .vl.shut .vl-shackle { opacity: 1; }
+  .vl.tick .vl-svg { animation: vlFade .3s ease; }
+  .vl-shake { animation: vlFade .44s ease; }
+  .pin-dots i.vl-pop { animation: vlFade .3s ease; }
+  .pin-dots i.vl-pop::after, .pin-lock.vl-glow::after, .vl-field.vl-pop::after { animation-name: vlFlash; transform: none; }
+  .pin-lock::after { transform: none; }
+}
+@keyframes vlFade { 50% { opacity: .55; } }
 @keyframes pinIn { from { transform: scale(.6) translate3d(0,10px,0); opacity: 0; } to { transform: none; opacity: 1; } }
 .pin-t { margin: 14px 10px 4px; font-size: 18px; text-align: center; }
 .pin-s { margin: 0 10px; min-height: 18px; color: var(--text2); font-size: 13.5px; text-align: center; transition: color .2s; }
