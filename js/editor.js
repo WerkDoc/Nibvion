@@ -5,6 +5,7 @@ import { icon, hydrateIcons } from './icons.js';
 import { sheet, toast, busy, confirmDlg, promptDlg, esc, pickFiles, today, haptic } from './ui.js';
 import { saveCard } from './savecard.js';
 import { scrollDepth } from './depth.js';
+import { smoothAt } from './inksmooth.js';
 import { pdfjsLib, IOS, loadPdf, closePdf, pageInfos, flatten, pagesOp, renderThumb, inkPath, normalizeImage, TEXT_ASC, LINE_H, FONT_CSS, pdfFontInfo, addHighlights } from './pdfcore.js';
 import { makeSymbol } from './sign.js';
 import { signatureSheet, stampSheet, freshStamp } from './assets.js';
@@ -1029,7 +1030,7 @@ function onDown(e, i) {
     E.objects.push(o);
     const g = drawObj(o, svg);
     e.preventDefault();
-    begin({ type: 'ink', obj: o, paths: g.querySelectorAll('path') });
+    begin({ type: 'ink', obj: o, paths: g.querySelectorAll('path'), raw: [[x, y]] });
     holdArm(e);
     return;
   }
@@ -1077,8 +1078,14 @@ function onMove(e) {
   if (!G.moved && Math.hypot(dx, dy) * scale() > 4) G.moved = true;
   switch (G.type) {
     case 'ink': {
-      const pts = G.obj.points, minD = 0.8 / scale();
-      for (const ev of evs) { const p = svgPt(ev, G.page); const l = pts[pts.length - 1]; if (Math.hypot(p[0] - l[0], p[1] - l[1]) >= minD) pts.push(p); }
+      const pts = G.obj.points, minD = 0.8 / scale(), raw = G.raw, smooth = settings.get('inkSmooth') !== false;
+      for (const ev of evs) {
+        const r = svgPt(ev, G.page), rl = raw[raw.length - 1];
+        if (Math.hypot(r[0] - rl[0], r[1] - rl[1]) < minD * 0.5) continue;
+        raw.push(r);
+        const p = smooth ? smoothAt(raw) : r, l = pts[pts.length - 1];       // Handschrift-Glätter
+        if (Math.hypot(p[0] - l[0], p[1] - l[1]) >= minD) pts.push(p);
+      }
       const d = inkPath(pts); G.paths.forEach(p => p.setAttribute('d', d));
       if (Math.hypot(e.clientX - G.hold.x, e.clientY - G.hold.y) > 5) holdArm(e);
       break;
@@ -1122,7 +1129,10 @@ function onUp(e) {
   clearTimeout(g.hold?.timer);
   switch (g.type) {
     case 'shaped': g.anim.then(() => { E.dirtyThumb = true; changed([g.page]); }); break;
-    case 'ink':
+    case 'ink': {
+      const rl = g.raw[g.raw.length - 1], pl = g.obj.points[g.obj.points.length - 1];
+      if (g.raw.length > 1 && (rl[0] !== pl[0] || rl[1] !== pl[1])) g.obj.points.push(rl);   // Strichende exakt am Finger
+    }
       if (g.obj.points.length < 2 && !g.moved) g.obj.points.push([g.obj.points[0][0] + 0.3, g.obj.points[0][1]]);
       E.dirtyThumb = true; changed([g.page]); break;
     case 'erase': g.dot.remove(); finishErase(g); break;
@@ -1314,7 +1324,7 @@ function guideLayer(i) {
   if (p.guides?.isConnected) return p.guides;
   const info = E.infos[i], g = document.createElementNS(NS, 'svg');
   g.setAttribute('class', 'guides'); g.setAttribute('viewBox', `0 0 ${info.w} ${info.h}`);
-  g.gx = el('line', { class: 'guide' }, g); g.gy = el('line', { class: 'guide' }, g); g.sl = el('line', { class: 'sigline' }, g);
+  g.gx = el('line', { class: 'guide' }, g); g.gy = el('line', { class: 'guide' }, g); g.sl = el('line', { class: 'sigline' }, g); g.win = el('rect', { class: 'dinwin' }, g);
   p.el.appendChild(g);
   return (p.guides = g);
 }
@@ -1325,6 +1335,27 @@ function drawGuides(i, s) {
   set(g.gx, s.gx, s.gx && { x1: s.gx.v, y1: 0, x2: s.gx.v, y2: H });
   set(g.gy, s.gy, s.gy && { x1: 0, y1: s.gy.v, x2: W, y2: s.gy.v });
   set(g.sl, s.line, s.line && { x1: s.line.x0, y1: s.line.y, x2: s.line.x1, y2: s.line.y });
+}
+// ---------- DIN-Lang-Brieffenster (A4: links 20 mm, oben 45 mm, 85 × 45 mm) ----------
+const MM = 72 / 25.4, DIN = { x: 20, y: 45, w: 85, h: 45 };
+function showDinFrame(i, ms = 3500) {
+  const g = guideLayer(i); if (!g) return;
+  g.win.setAttribute('x', DIN.x * MM); g.win.setAttribute('y', DIN.y * MM); g.win.setAttribute('width', DIN.w * MM); g.win.setAttribute('height', DIN.h * MM);
+  g.win.classList.add('on'); clearTimeout(g.winT); g.winT = setTimeout(() => g.win.classList.remove('on'), ms);
+}
+function dinAlign(o, snap = true) {
+  const info = E.infos[o.page]; if (!info || o.type !== 'text') return false;
+  if (snap) snapshot();
+  measure(o);
+  o.rot = 0; o.x = DIN.x * MM; o.y = DIN.y * MM;
+  E.dirtyThumb = true; changed([o.page]); haptic();
+  const warn = [];
+  if (Math.abs(info.w - 595.3) > 18 || Math.abs(info.h - 841.9) > 18) warn.push('Seite ist nicht A4');
+  if (o.w > DIN.w * MM + 0.5) warn.push('Text breiter als 85 mm');
+  if (o.h > DIN.h * MM + 0.5) warn.push('Text höher als 45 mm');
+  if (settings.get('dinGuide') !== false) showDinFrame(o.page);
+  toast(warn.length ? 'Im DIN-Lang-Fenster · ' + warn.join(' · ') : 'Im DIN-Lang-Fenster (20 / 45 mm)');
+  return true;
 }
 function hideGuides(i) { const g = E.pages[i]?.guides; if (g) [g.gx, g.gy, g.sl].forEach(l => l.classList.remove('on')); }
 
@@ -1861,6 +1892,7 @@ function placeSelMenu() {
   const er = $('editor').getBoundingClientRect();
   const acts = [];
   if (o.type === 'text') acts.push(['edit', 'Bearbeiten', 'rename']);
+  if (o.type === 'text' && !o.cover && !o.bg) acts.push(['din', 'DIN-Lang', 'mail']);
   if (o.type !== 'ink') acts.push(['dup', 'Duplizieren', 'copy']);
   if (canRotate(o)) acts.push(['rot', o.rot ? 'Gerade' : 'Drehen', 'rotate']);
   if (['highlight', 'underline', 'strike', 'ink', 'whiteout'].includes(o.type)) acts.push(['color', 'Farbe', 'sliders']);
@@ -1881,6 +1913,7 @@ function selAction(a) {
   if (a === 'del') { snapshot(); E.objects = E.objects.filter(x => x !== o); E.sel = null; hideSelMenu(); E.dirtyThumb = true; changed([o.page]); haptic(); }
   if (a === 'dup') { snapshot(); const c = JSON.parse(JSON.stringify(o)); c.id = uid(); delete c.srcKey; delete c.cover; if (c.pts) c.pts = c.pts.map(([x, y]) => [x + 12, y + 12]); else { c.x += 12; c.y += 12; } E.objects.push(c); select(c.id); changed([o.page]); }
   if (a === 'edit') openTextEditor(o, false);
+  if (a === 'din') { dinAlign(o); placeSelMenu(); }
   if (a === 'rot') {
     snapshot(); haptic();
     if (o.type === 'ink') { const b = bbox(o); o.points = rotatePts(o.points, b.x + b.w / 2, b.y + b.h / 2, 90); }
@@ -1986,9 +2019,12 @@ function openTextEditor(o, isNew, isReplace) {
         <div class="seg txt-fonts">${[['sans', 'Arial'], ['serif', 'Times'], ['mono', 'Courier']].map(([k, n]) => `<button class="${(o.font || 'sans') === k ? 'on' : ''}" data-f="${k}" style="font-family:${FONT_CSS[k].replace(/"/g, '&quot;')}">${n}</button>`).join('')}</div>
         <div class="colors" style="flex:1 0 100%;justify-content:flex-end;flex-wrap:nowrap;gap:7px">${TEXT_COLORS.slice(0, 5).map(c => `<button class="color ${c === o.color ? 'on' : ''}" data-c="${c}" style="background:${c};width:28px;height:28px;flex:none"></button>`).join('')}</div>
       </div>
+      ${o.cover || o.bg ? '' : `<div class="btn-row" style="margin-top:12px"><button class="btn" data-din style="flex:1">${icon('mail')} DIN-Lang-Fenster</button><button class="toggle ${settings.get('dinGuide') !== false ? 'on' : ''}" data-dg style="width:auto;padding:0 14px;font:600 13px var(--font, inherit)">Hilfslinie</button></div>`}
       <div class="btn-row"><button class="btn danger" data-del style="flex:0 0 auto;width:56px">${icon('trash')}</button><button class="btn primary" data-ok>${icon('check')} Fertig</button></div>`,
     onMount(el, api) {
       const ta = el.querySelector('[data-t]');
+      el.querySelector('[data-din]')?.addEventListener('click', () => dinAlign(o, false));
+      el.querySelector('[data-dg]')?.addEventListener('click', e => { const on = settings.get('dinGuide') === false; settings.set('dinGuide', on); e.currentTarget.classList.toggle('on', on); haptic(); if (on) showDinFrame(o.page, 6000); else E.pages[o.page]?.guides?.win.classList.remove('on'); });
       const upd = () => { measure(o); renderLayer(o.page); ta.style.fontFamily = FONT_CSS[o.font] || ''; ta.style.fontStyle = o.italic ? 'italic' : ''; ta.style.fontWeight = o.bold ? '700' : ''; };
       setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 380);
       ta.oninput = () => { o.text = ta.value; upd(); };
@@ -2049,11 +2085,14 @@ function optionsSheet() {
       ${cfg.w ? `<div class="lbl">Stärke <span data-wv>${settings.get(cfg.w)}</span></div><input type="range" class="range" min="${cfg.min}" max="${cfg.max}" step="${cfg.step}" value="${settings.get(cfg.w)}" data-w>` : ''}
       ${cfg.shapes ? `<div class="row" style="padding:14px 2px 2px;border:0"><span class="row-main"><span class="row-title">Smart Shapes</span><span class="row-sub" style="display:block">Form zeichnen und am Ende kurz halten → Linie, Pfeil, Rechteck, Dreieck oder Kreis rasten sauber ein</span></span>
         <div class="seg" data-shapes><button data-v="1" class="${settings.get('smartShapes') !== false ? 'on' : ''}">An</button><button data-v="0" class="${settings.get('smartShapes') === false ? 'on' : ''}">Aus</button></div></div>` : ''}
+      ${cfg.shapes ? `<div class="row" style="padding:14px 2px 2px;border:0"><span class="row-main"><span class="row-title">Handschrift-Glätter</span><span class="row-sub" style="display:block">Wackelige Fingerlinien werden in Echtzeit weich und gestochen scharf</span></span>
+        <div class="seg" data-smooth><button data-v="1" class="${settings.get('inkSmooth') !== false ? 'on' : ''}">An</button><button data-v="0" class="${settings.get('inkSmooth') === false ? 'on' : ''}">Aus</button></div></div>` : ''}
       ${cfg.size ? `<div class="lbl">Schriftgröße <span data-wv>${settings.get('textSize')}</span> pt</div><input type="range" class="range" min="6" max="36" step="0.5" value="${settings.get('textSize')}" data-sz>` : ''}`,
     onMount(el) {
       el.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { el.querySelectorAll('[data-c]').forEach(x => x.classList.remove('on')); b.classList.add('on'); settings.set(cfg.key, b.dataset.c); });
       const w = el.querySelector('[data-w]'); if (w) w.oninput = () => { settings.set(cfg.w, +w.value); el.querySelector('[data-wv]').textContent = w.value; };
       el.querySelectorAll('[data-shapes] button').forEach(b => b.onclick = () => { el.querySelectorAll('[data-shapes] button').forEach(x => x.classList.toggle('on', x === b)); settings.set('smartShapes', b.dataset.v === '1'); haptic(); });
+      el.querySelectorAll('[data-smooth] button').forEach(b => b.onclick = () => { el.querySelectorAll('[data-smooth] button').forEach(x => x.classList.toggle('on', x === b)); settings.set('inkSmooth', b.dataset.v === '1'); haptic(); });
       const sz = el.querySelector('[data-sz]'); if (sz) sz.oninput = () => { settings.set('textSize', +sz.value); el.querySelector('[data-wv]').textContent = sz.value; };
     },
   });

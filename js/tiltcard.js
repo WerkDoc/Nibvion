@@ -158,13 +158,76 @@ export async function shareDialog({ name, sub = '', ratio = 0.707, cover, thumb 
       <div class="btn-row share-btns">
         <button class="btn" data-dl>${icon('download')} Sichern</button>
         <button class="btn primary" data-sh>${icon('share')} Teilen</button>
-      </div>`,
+      </div>
+      ${navigator.canShare ? `<button class="btn" data-img style="width:100%;margin-top:10px">${icon('image')} Als Bilder teilen (WhatsApp)</button>` : ''}`,
     onMount(el, api) {
       card = tiltCard(el.querySelector('[data-card]'), { src: thumb, ratio });
       cover?.().then(u => card?.setSrc(u)).catch(() => {});
       el.querySelector('[data-sh]').onclick = () => run(share, api);
       el.querySelector('[data-dl]').onclick = () => run(download, api);
+      const bi = el.querySelector('[data-img]');
+      if (bi) bi.onclick = () => run((b, n) => shareAsImages(b, n), api);
     },
     onClose: () => { card?.destroy(); card = null; },
   });
+}
+
+// ================= Bildkarussell-Export (WhatsApp) =================
+// Alle Seiten lokal als JPEG (Seite_01.jpg, Seite_02.jpg, …) rendern und als files-Array an navigator.share geben –
+// WhatsApp zeigt sie als durchwischbares Karussell. iOS erlaubt share() nur kurz nach einem Tipp: lief das Rendern zu
+// lange, fragt ein zweites Sheet mit einem frischen Tipp nach.
+const IMG_LONG = 2400, IMG_MAX_SHARE = 30;
+export async function renderPageImages(bytes, name, onProgress) {
+  const { loadPdf, closePdf } = await import('./pdfcore.js');
+  const pdf = await loadPdf(bytes.slice());
+  const files = [];
+  try {
+    const n = pdf.numPages, pad = Math.max(2, String(n).length);
+    for (let i = 1; i <= n; i++) {
+      onProgress?.(i, n);
+      const pg = await pdf.getPage(i), v = pg.getViewport({ scale: 1 });
+      const k = Math.min(IMG_LONG / Math.max(v.width, v.height), Math.sqrt(12e6 / (v.width * v.height)));
+      const vp = pg.getViewport({ scale: Math.max(0.5, Math.min(k, 6)) });
+      const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+      const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+      await pg.render({ canvasContext: ctx, viewport: vp }).promise;
+      const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9));
+      c.width = c.height = 0; pg.cleanup();
+      if (!blob) throw new Error('Seite ' + i + ' konnte nicht gerendert werden');
+      files.push(new File([blob], `Seite_${String(i).padStart(pad, '0')}.jpg`, { type: 'image/jpeg' }));
+    }
+  } finally { setTimeout(() => closePdf(pdf), 300); }
+  return files;
+}
+export async function shareAsImages(bytes, name) {
+  const { busy, toast, haptic, sheet } = await import('./ui.js');
+  const { icon } = await import('./icons.js');
+  let files;
+  try {
+    busy(true, 'Seiten werden als Bilder erstellt …');
+    files = await renderPageImages(bytes, name, (i, n) => busy(true, `Seite ${i} von ${n} wird erstellt …`));
+  } catch (e) { console.error(e); busy(false); toast('Bilder konnten nicht erstellt werden', true); return; }
+  busy(false);
+  const title = name.replace(/\.pdf$/i, '');
+  const doShare = async () => {
+    let list = files;
+    if (!navigator.canShare?.({ files: list }) && list.length > IMG_MAX_SHARE && navigator.canShare?.({ files: list.slice(0, IMG_MAX_SHARE) })) {
+      list = list.slice(0, IMG_MAX_SHARE); toast(`Es passen nur ${IMG_MAX_SHARE} Bilder in eine Nachricht – die ersten ${IMG_MAX_SHARE} werden geteilt`);
+    }
+    if (!navigator.canShare?.({ files: list })) { toast('Dieses Gerät kann keine Bilder teilen', true); return 'fail'; }
+    try { await navigator.share({ files: list, title }); return 'ok'; }
+    catch (e) { return e.name === 'AbortError' ? 'abort' : e.name === 'NotAllowedError' ? 'again' : 'fail'; }
+  };
+  const r = await doShare();
+  if (r === 'ok') { haptic(); return; }
+  if (r === 'again') {
+    sheet({
+      title: 'Als Bilder teilen',
+      html: `<p style="color:var(--text2);line-height:1.5;margin:0 2px 12px">${files.length} ${files.length === 1 ? 'Bild' : 'Bilder'} sind fertig. Tippe auf „Teilen“, um sie als Karussell zu senden.</p>
+        <div class="btn-row"><button class="btn primary" data-go>${icon('share')} Teilen</button></div>`,
+      onMount(el, api) {
+        el.querySelector('[data-go]').onclick = async () => { haptic(); api.close(); const x = await doShare(); if (x === 'fail') toast('Teilen fehlgeschlagen', true); };
+      },
+    });
+  } else if (r === 'fail') toast('Teilen fehlgeschlagen', true);
 }

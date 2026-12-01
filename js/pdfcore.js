@@ -116,13 +116,14 @@ export function inkPath(pts, sharp = false) {
     return 'M' + f(body[0]) + body.slice(1).map(q => ' L' + f(q)).join('') + (closed ? ' Z' : '');
   }
   if (pts.length === 1) { const [x, y] = pts[0]; return `M${x} ${y} L${x + 0.01} ${y}`; }
-  let d = `M${pts[0][0].toFixed(2)} ${pts[0][1].toFixed(2)}`;
-  for (let i = 1; i < pts.length - 1; i++) {
-    const mx = (pts[i][0] + pts[i + 1][0]) / 2, my = (pts[i][1] + pts[i + 1][1]) / 2;
-    d += ` Q${pts[i][0].toFixed(2)} ${pts[i][1].toFixed(2)} ${mx.toFixed(2)} ${my.toFixed(2)}`;
+  const f = v => v.toFixed(2);
+  let d = `M${f(pts[0][0])} ${f(pts[0][1])}`;
+  if (pts.length === 2) return d + ` L${f(pts[1][0])} ${f(pts[1][1])}`;
+  // Catmull-Rom → kubische Bezier-Kurven: läuft exakt durch alle Punkte, ohne Knicke
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i - 1] || pts[i], b = pts[i], c = pts[i + 1], e = pts[i + 2] || c;
+    d += ` C${f(b[0] + (c[0] - a[0]) / 6)} ${f(b[1] + (c[1] - a[1]) / 6)} ${f(c[0] - (e[0] - b[0]) / 6)} ${f(c[1] - (e[1] - b[1]) / 6)} ${f(c[0])} ${f(c[1])}`;
   }
-  const l = pts[pts.length - 1];
-  d += ` L${l[0].toFixed(2)} ${l[1].toFixed(2)}`;
   return d;
 }
 
