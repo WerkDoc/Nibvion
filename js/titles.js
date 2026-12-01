@@ -5,10 +5,10 @@ import { icon } from './icons.js';
 import { sheet, esc, haptic } from './ui.js';
 import { pageLines } from './reader.js';
 
-const TYPES = ['Verdienstabrechnung', 'Gehaltsabrechnung', 'Lohnabrechnung', 'Auftragsbestätigung', 'Kostenvoranschlag', 'Reparaturauftrag', 'Arbeitsvertrag', 'Mietvertrag',
+export const TYPES = ['Verdienstabrechnung', 'Gehaltsabrechnung', 'Lohnabrechnung', 'Auftragsbestätigung', 'Kostenvoranschlag', 'Reparaturauftrag', 'Arbeitsvertrag', 'Mietvertrag',
   'Kaufvertrag', 'Gutschrift', 'Rechnung', 'Angebot', 'Lieferschein', 'Mahnung', 'Zahlungserinnerung', 'Quittung', 'Kündigung', 'Bescheid', 'Kontoauszug', 'Bestellung',
   'Bestellbestätigung', 'Garantie', 'Vollmacht', 'Bewerbung', 'Zeugnis', 'Protokoll', 'Vertrag', 'Invoice', 'Receipt', 'Offer'];
-const LEGAL = /\b(GmbH(?:\s*&\s*Co\.?\s*KG)?|UG(?:\s*\(haftungsbeschränkt\))?|AG|KG|OHG|e\.\s?K\.|e\.\s?V\.|GbR|Ltd\.?|Inc\.?|LLC|S\.A\.|B\.V\.|SE)\b/;
+export const LEGAL = /\b(GmbH(?:\s*&\s*Co\.?\s*KG)?|UG(?:\s*\(haftungsbeschränkt\))?|AG|KG|OHG|e\.\s?K\.|e\.\s?V\.|GbR|Ltd\.?|Inc\.?|LLC|S\.A\.|B\.V\.|SE)\b/;
 
 export function cleanName(s) {
   return String(s || '')
@@ -63,23 +63,35 @@ export async function suggestTitles(pdf) {
  * Umbenennen-Dialog mit „Titel vorschlagen“.
  * getPdf: async () => ({ pdf, done() })  → resolve(neuer Name ohne .pdf | null)
  */
-export function renameSheet(value, getPdf, { title = 'Umbenennen', okLabel = 'Speichern' } = {}) {
+export function renameSheet(value, getPdf, { title = 'Umbenennen', okLabel = 'Speichern', chips = null } = {}) {
   return new Promise(res => {
     let out = null;
     sheet({
       title,
       html: `<input class="field" data-in value="${esc(value)}" autocomplete="off">
+        <div class="sm-host" data-sm></div>
         <button class="ts-btn" data-sug>${icon('wand')}<span>Titel vorschlagen</span></button>
         <div class="ts-list" data-list></div>
         <div class="btn-row"><button class="btn" data-c>Abbrechen</button><button class="btn primary" data-ok>${esc(okLabel)}</button></div>`,
       onMount(el, api) {
         const inp = el.querySelector('[data-in]'), list = el.querySelector('[data-list]'), btn = el.querySelector('[data-sug]');
         setTimeout(() => { inp.focus(); inp.select(); }, 350);
+        // Smart-Chips: Datum_Absender_Typ aus Seite 1 (lokal, pdf.js / OCR-Text)
+        (async () => {
+          const sm = el.querySelector('[data-sm]');
+          try {
+            const mod = await import('./smartname.js');
+            let names = chips;
+            if (!names) { const { pdf, done } = await getPdf(); try { names = await mod.smartNames(pdf, value); } finally { done?.(); } }
+            if (names?.length && !api.closed) mod.renderChips(sm, inp, names);
+          } catch (e) { console.warn(e); }
+        })();
         const ok = () => { out = cleanName(inp.value); api.close(); };
         inp.onkeydown = e => { if (e.key === 'Enter') ok(); };
         el.querySelector('[data-c]').onclick = () => api.close();
         el.querySelector('[data-ok]').onclick = ok;
-        btn.onclick = async () => {
+        if (!getPdf) btn.remove();
+        else btn.onclick = async () => {
           haptic(); btn.classList.add('busy'); btn.disabled = true;
           let sug = [];
           try { const { pdf, done } = await getPdf(); try { sug = await suggestTitles(pdf); } finally { done?.(); } } catch (e) { console.warn(e); }

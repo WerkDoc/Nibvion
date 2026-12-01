@@ -32,7 +32,7 @@ import { saveCard } from './savecard.js';
 import { lockSvg, vaultLock } from './vaultlock.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.87.0';
+export const VERSION = '1.88.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -57,6 +57,19 @@ async function saveNewDoc(bytes, name, opts = {}) {
   await db.put('files', { id, data });
   await db.put('docs', meta);
   return id;
+}
+
+// Auto-Renamer: nach Scan/Import Namensvorschläge (Datum_Absender_Typ) anbieten – nur wenn etwas erkannt wurde
+async function offerSmartName(id) {
+  try {
+    const d = await db.get('docs', id); if (!d) return;
+    const pdf = await loadPdf(await docBytes(d));
+    let names = [];
+    try { names = await (await import('./smartname.js')).smartNames(pdf, d.name); } finally { closePdf(pdf); }
+    if (!names.length) return;
+    const n = await renameSheet(d.name.replace(/\.pdf$/i, ''), null, { title: 'Name vorschlagen', okLabel: 'Übernehmen', chips: names });
+    if (n && n + '.pdf' !== d.name) { const cur = await db.get('docs', id); cur.name = n + '.pdf'; await db.put('docs', cur); await renderRecents(); if (document.body.dataset.tab === 'files') renderFiles(); }
+  } catch (e) { console.warn('Smart-Name', e); }
 }
 
 // Geschützte PDF: Passwort abfragen – geprüft wird direkt im Dialog (Schloss schnappt auf bzw.
@@ -166,7 +179,7 @@ async function importPdfs(mode) {
   if (fails) toast(fails === n ? 'Datei konnte nicht gelesen werden' : `${fails} Datei(en) übersprungen`, true);
   await renderRecents();
   if (zip.zips && ok > 1) { haptic(); if (!fails) toast(`${ok} Dokumente aus ZIP importiert`); }
-  else if (first) openDoc(first, mode || 'view');
+  else if (first) { if (n === 1 && ok === 1) await offerSmartName(first); openDoc(first, mode || 'view'); }
 }
 
 // Ausweise (mit gespeicherten Seiten) öffnen eine eigene Ansicht, alles andere den PDF-Editor
@@ -698,6 +711,7 @@ async function imageSheet(kind, camOpts = {}) {
         busy(false); await renderRecents();
         toast(doneMsg || (kind === 'scan' && ocrOn ? 'Scan gespeichert – Text ist durchsuchbar' : 'PDF erstellt'));
         list.forEach(it => it.url && setTimeout(() => URL.revokeObjectURL(it.url), 3000));
+        if (kind === 'scan' && !signAfter) await offerSmartName(id);
         openDoc(id, signAfter ? 'sign' : 'view');
         return true;
       } catch (e) { console.error(e); busy(false); toast('PDF konnte nicht erstellt werden', true); return false; }
