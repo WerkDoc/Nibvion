@@ -36,7 +36,7 @@ import { saveCard } from './savecard.js';
 import { lockSvg, vaultLock } from './vaultlock.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.96.0';
+export const VERSION = '1.97.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();

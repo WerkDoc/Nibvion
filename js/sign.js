@@ -1,6 +1,7 @@
 // Unterschriften-Pad, Stempel-Generator, Symbole
 import { icon, hydrateIcons } from './icons.js';
-import { esc, today } from './ui.js';
+import { esc, today, sheet, haptic } from './ui.js';
+import { settings } from './settings.js';
 import { shine } from './fx.js';
 import { smoothAt } from './inksmooth.js';
 
@@ -165,6 +166,38 @@ export function makeSymbol(kind, color = '#111318') {
   else if (kind === 'cross') { g.moveTo(5, 5); g.lineTo(19, 19); g.moveTo(19, 5); g.lineTo(5, 19); g.stroke(); }
   else { g.arc(12, 12, 5, 0, 7); g.fill(); }
   return { src: c.toDataURL('image/png'), w: W, h: W };
+}
+
+// ---------- Platzhalter für Empfänger (Signatur-Laufzettel) ----------
+// Drei Bausteine, die im Editor als korallfarbene Slots erscheinen und beim Export zu echten
+// PDF-Formularfeldern (AcroForm) werden – der Empfänger tippt sie auf jedem Gerät an und füllt aus.
+export const SLOT_KINDS = {
+  sig:  { title: 'Hier unterschreiben', sub: 'Signaturfeld zum Unterschreiben', ic: 'sign', w: 150, h: 48, tip: 'Hier unterschreiben' },
+  date: { title: 'Datum / Ort', sub: 'Textfeld für Datum und Ort', ic: 'calendar', w: 120, h: 26, tip: 'Datum / Ort eintragen' },
+  init: { title: 'Initialen', sub: 'Kleines Feld für Kürzel', ic: 'user', w: 54, h: 38, tip: 'Initialen eintragen' },
+};
+export const SLOT_LABELS = ['Kunde', 'Mieter', 'Vermieter', 'Käufer', 'Verkäufer'];
+
+/** onPick({ slot, label, w, h }) – Baustein antippen fügt ihn ein; Label (z. B. „Kunde“) ist optional. */
+export function recipientSlotsSheet(onPick) {
+  return sheet({
+    title: 'Platzhalter für Empfänger',
+    html: `<p style="color:var(--text2);font-size:13.5px;line-height:1.45;margin:0 2px 12px">Lege Felder fest, die der Empfänger selbst ausfüllt. Beim Teilen oder Sichern werden sie zu ausfüllbaren PDF-Formularfeldern.</p>
+      <div class="lbl" style="margin-top:0">Empfänger (optional)</div>
+      <input class="field" data-label maxlength="30" placeholder="z. B. Kunde oder Mieter" value="${esc(settings.get('slotLabel') || '')}">
+      <div class="chips" data-chips>${SLOT_LABELS.map(l => `<button class="chip" data-l="${esc(l)}">${esc(l)}</button>`).join('')}</div>
+      <div class="menu" style="margin-top:14px">${Object.entries(SLOT_KINDS).map(([k, d]) => `<button class="row" data-k="${k}">
+        <span class="row-ic c-orange">${icon(d.ic)}</span><span class="row-main"><span class="row-title">${esc(d.title)}</span><span class="row-sub">${esc(d.sub)}</span></span>${icon('plus')}</button>`).join('')}</div>`,
+    onMount(el, api) {
+      const inp = el.querySelector('[data-label]');
+      el.querySelectorAll('[data-l]').forEach(b => b.onclick = () => { haptic(); inp.value = inp.value === b.dataset.l ? '' : b.dataset.l; });
+      el.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
+        const label = inp.value.trim(); settings.set('slotLabel', label); haptic();
+        const d = SLOT_KINDS[b.dataset.k]; api.close();
+        onPick({ slot: b.dataset.k, label, w: d.w, h: d.h });
+      });
+    },
+  });
 }
 
 export { hydrateIcons };

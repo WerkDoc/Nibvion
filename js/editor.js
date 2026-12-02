@@ -7,7 +7,7 @@ import { saveCard } from './savecard.js';
 import { scrollDepth } from './depth.js';
 import { smoothAt } from './inksmooth.js';
 import { pdfjsLib, IOS, loadPdf, closePdf, pageInfos, flatten, pagesOp, renderThumb, inkPath, normalizeImage, TEXT_ASC, LINE_H, FONT_CSS, pdfFontInfo, addHighlights } from './pdfcore.js';
-import { makeSymbol } from './sign.js';
+import { makeSymbol, recipientSlotsSheet, SLOT_KINDS } from './sign.js';
 import { signatureSheet, stampSheet, freshStamp } from './assets.js';
 import { analyzeAll, blankReview, duplexOrder } from './pageorder.js';
 import { initScrubber, toggleScrubber, scrubberReset, scrubberSync } from './scrubber.js';
@@ -67,6 +67,7 @@ const MODES = {
     { id: 'check', label: 'Haken', icon: 'checkSquare', kind: 'place', hint: 'Tippe auf die Stelle für den Haken' },
     { id: 'cross', label: 'Kreuz', icon: 'xSquare', kind: 'place', hint: 'Tippe auf die Stelle für das Kreuz' },
     { id: 'stamp', label: 'Stempel', icon: 'stamp', kind: 'action' },
+    { id: 'slots', label: 'Empfänger', icon: 'form', kind: 'action' },
     { id: 'select', label: 'Auswahl', icon: 'hand', kind: 'select' },
   ] },
 };
@@ -416,8 +417,23 @@ function leap(to, go) {
   pill?.jumped(from, to);
 }
 
+// Smart-Outline: Überschriften per pdf.js erkennen, bearbeiten und als echte PDF-Lesezeichen speichern
+function smartOutline() {
+  import('./outline.js').then(m => m.openSmartOutline({
+    pdf: E.pdf, key: E.doc.id + ':' + E.bytes.byteLength, hasOutline: !!E.outline,
+    go: (page, top) => leap(page, () => jumpTo(page, top)),
+    getBytes: () => E.bytes,
+    save: async out => {
+      E.bytes = out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
+      await db.put('files', { id: E.doc.id, data: E.bytes });
+      E.doc.size = E.bytes.byteLength; await saveNow();
+      await loadDocument(); setMode(E.mode, true);
+    },
+  })).catch(e => { console.error(e); toast('Funktion konnte nicht geladen werden', true); });
+}
+
 function tocSheet() {
-  if (!E.outline) return toast('Dieses PDF hat kein Inhaltsverzeichnis');
+  if (!E.outline) return smartOutline();
   const flat = tocFlat(), cur = tocCurrent();
   // Pfad zum aktuellen Kapitel aufklappen
   const parents = new Map();
@@ -429,8 +445,10 @@ function tocSheet() {
     html: `${search ? `<input class="field toc-q" type="search" placeholder="Kapitel suchen" data-q autocomplete="off">` : ''}
       <div class="toc-meta">${flat.length} ${flat.length === 1 ? 'Eintrag' : 'Einträge'} · ${E.pages.length} Seiten
         ${flat.some(n => n.items.length) ? `<span class="toc-all"><button data-all="1">Alle aufklappen</button><button data-all="0">Zuklappen</button></span>` : ''}</div>
-      <div class="menu toc" data-list></div>`,
+      <div class="menu toc" data-list></div>
+      <button class="btn" style="margin-top:14px" data-smart>${icon('wand')} Inhaltsverzeichnis neu erkennen</button>`,
     onMount(el, api) {
+      el.querySelector('[data-smart]').onclick = () => { haptic(); api.close(); smartOutline(); };
       const list = el.querySelector('[data-list]'), q = el.querySelector('[data-q]');
       list.classList.toggle('nested', flat.some(n => n.items.length));
       const row = (n, depth, show) => {
@@ -940,6 +958,21 @@ function drawVoicePin(o, g) {
   [0, 1, 2].forEach(n => el('rect', { class: 'wv w' + n, x: o.x + o.w + 2 + n * 3.4, y: cy - 4, width: 2, height: 8, rx: 1 }, w));
 }
 
+// Empfänger-Platzhalter: halbtransparenter Korall-Slot mit gestricheltem Rahmen (wird beim Export zum Formularfeld)
+function drawSlot(o, g) {
+  const sk = SLOT_KINDS[o.slot] || SLOT_KINDS.sig, hl = o.h;
+  el('rect', { class: 'slot-box', x: o.x, y: o.y, width: o.w, height: o.h, rx: 4, ry: 4 }, g);
+  const fs = Math.max(3.5, Math.min(hl * 0.3, 9, (o.w - 8) / (sk.title.length * 0.56)));
+  const lab = o.label ? el('text', { class: 'slot-lab', x: o.x + 4, y: o.y - 2.5, 'font-size': Math.max(3.5, Math.min(7, fs * 0.85)) }, g) : null;
+  if (lab) lab.textContent = o.label;
+  if (o.slot === 'sig') {
+    el('line', { class: 'slot-line', x1: o.x + 5, x2: o.x + o.w - 5, y1: o.y + o.h * 0.74, y2: o.y + o.h * 0.74 }, g);
+    el('text', { class: 'slot-x', x: o.x + 5, y: o.y + o.h * 0.68, 'font-size': fs * 1.2 }, g).textContent = '×';
+  }
+  const t = el('text', { class: 'slot-t', x: o.x + o.w / 2, y: o.slot === 'sig' ? o.y + o.h * 0.9 : o.y + o.h / 2 + fs * 0.36, 'text-anchor': 'middle', 'font-size': fs }, g);
+  t.textContent = sk.title;
+}
+
 function drawObj(o, parent) {
   const g = el('g', { class: 'obj', 'data-id': o.id, 'data-layer': objLayer(o), transform: rotTf(o) }, parent);
   switch (o.type) {
@@ -962,6 +995,7 @@ function drawObj(o, parent) {
     case 'image': el('image', { href: o.src, x: o.x, y: o.y, width: o.w, height: o.h, preserveAspectRatio: 'none', opacity: o.opacity ?? 1 }, g); break;
     case 'measure': drawMeasure(o, g); break;
     case 'voice': drawVoicePin(o, g); break;
+    case 'slot': drawSlot(o, g); break;
     case 'ink': {
       const d = inkPath(o.points, o.sharp);
       el('path', { d, fill: 'none', stroke: 'transparent', 'stroke-width': Math.max(o.width, 12 / scale()), 'stroke-linecap': 'round' }, g);
@@ -1966,6 +2000,7 @@ function placeSelMenu() {
   const er = $('editor').getBoundingClientRect();
   const acts = [];
   if (o.type === 'text') acts.push(['edit', 'Bearbeiten', 'rename']);
+  if (o.type === 'slot') acts.push(['label', 'Empfänger', 'rename']);
   if (o.type === 'text' && !o.cover && !o.bg) acts.push(['din', 'DIN-Lang', 'mail']);
   if (o.type === 'voice') acts.push(['play', 'Abspielen', 'play']);
   if (o.type !== 'ink' && o.type !== 'voice') acts.push(['dup', 'Duplizieren', 'copy']);
@@ -1989,6 +2024,7 @@ function selAction(a) {
   if (a === 'dup') { snapshot(); const c = JSON.parse(JSON.stringify(o)); c.id = uid(); delete c.srcKey; delete c.cover; if (c.pts) c.pts = c.pts.map(([x, y]) => [x + 12, y + 12]); else { c.x += 12; c.y += 12; } E.objects.push(c); select(c.id); changed([o.page]); }
   if (a === 'play') { hideSelMenu(); playPin(o); return; }
   if (a === 'edit') openTextEditor(o, false);
+  if (a === 'label') promptDlg('Empfänger-Label', o.label || '', 'Speichern', 'z. B. Kunde oder Mieter').then(t => { if (t == null) return; snapshot(); o.label = t.slice(0, 30); changed([o.page]); placeSelMenu(); });
   if (a === 'din') { dinAlign(o); placeSelMenu(); }
   if (a === 'rot') {
     snapshot(); haptic();
@@ -2021,6 +2057,18 @@ function addCentered(base, fx) {
   if (fx === 'stamp' && !noMotion()) { dropStamp(o); return; }
   select(o.id); changed([i]); haptic();
   hint('Verschieben – am Eck-Punkt skalieren & drehen');
+}
+
+// Empfänger-Platzhalter mittig auf die sichtbare Seite setzen
+function addSlot({ slot, label, w, h }) {
+  const i = currentPage(); const [cx, cy] = visibleCenter(i), info = E.infos[i];
+  const f = Math.min(1, info.w * 0.6 / w); w *= f; h *= f;
+  snapshot();
+  const o = { id: uid(), page: i, type: 'slot', slot, label, w, h, x: cx - w / 2, y: cy - h / 2 };
+  E.objects.push(o); E.dirtyThumb = true;
+  if (E.tool !== 'select') { E.tool = 'select'; renderToolbar(); }
+  select(o.id); changed([i]); haptic();
+  hint('Verschieben – am Eck-Punkt skalieren · wird beim Teilen zum ausfüllbaren Feld');
 }
 
 // Stempel „fällt“ mit Federphysik auf die Seite, Tinten-Ring beim Aufsetzen, dann Auswahl
@@ -2243,6 +2291,7 @@ async function runAction(id) {
     try { const im = await normalizeImage(f, 1800); addCentered({ src: im.url, w: im.w * 0.3, h: im.h * 0.3 }); }
     catch { toast('Bild konnte nicht geladen werden', true); } finally { busy(false); }
   }
+  if (id === 'slots') recipientSlotsSheet(addSlot);
   if (id === 'signature') signatureSheet(a => { const W = 140; addCentered({ src: a.src, w: W, h: W * a.h / a.w, kindTag: 'sig' }); });
   if (id === 'stamp') stampSheet(a => { const st = freshStamp(a); const W = a.qr ? 100 : a.image ? 130 : st.w * 0.55; addCentered({ src: st.src, w: W, h: W * st.h / st.w, opacity: a.image || a.qr ? 1 : 0.95 }, 'stamp'); });
 }
@@ -2533,7 +2582,8 @@ export function downloadBytes(bytes, name, type = 'application/pdf') {
 }
 
 async function bake(msg = 'Änderungen werden eingebrannt …') {
-  const pins = E.objects.filter(o => o.type === 'voice'), objs = E.objects.filter(o => o.type !== 'voice');
+  const keep = o => o.type === 'voice' || o.type === 'slot';       // bleiben als Objekte (Pins / ausfüllbare Felder)
+  const pins = E.objects.filter(keep), objs = E.objects.filter(o => !keep(o));
   if (!objs.length) return;
   busy(true, msg);
   try {
@@ -2550,17 +2600,18 @@ function moreSheet() {
   sheet({
     title: E.doc.name,
     html: `
-      <div class="menu-grid" style="margin-bottom:16px;grid-template-columns:repeat(${E.outline ? 5 : 4},1fr)">
+      <div class="menu-grid" style="margin-bottom:16px;grid-template-columns:repeat(5,1fr)">
         <button data-a="find"><span class="qt-ic c-red">${icon('search')}</span>Suchen</button>
         <button data-a="share"><span class="qt-ic c-blue">${icon('share')}</span>Teilen</button>
         <button data-a="download"><span class="qt-ic c-green">${icon('download')}</span>Sichern</button>
         <button data-a="pages"><span class="qt-ic c-violet">${icon('pages')}</span>Seiten</button>
-        ${E.outline ? `<button data-a="toc"><span class="qt-ic c-orange">${icon('toc')}</span>Inhalt</button>` : ''}
+        <button data-a="toc"><span class="qt-ic c-orange">${icon('toc')}</span>Inhalt</button>
       </div>
       <div class="menu" style="margin-bottom:12px">
         <div class="row"><span class="row-ic c-teal">${icon('info')}</span><span class="row-main"><span class="row-title">Element-Details & Filter</span><span class="row-sub">Antippen zeigt Schrift, Bild-DPI, Link-Ziel · Ebenen ein-/ausblenden</span></span>
           <div class="seg" data-insp><button data-v="1" class="${insp?.on ? 'on' : ''}">An</button><button data-v="0" class="${insp?.on ? '' : 'on'}">Aus</button></div></div>
         <button class="row" data-a="measure"><span class="row-ic c-orange">${icon('ruler')}</span><span class="row-main"><span class="row-title">Messen & Maßstab</span><span class="row-sub">Strecken, Umfang & Flächen · Maßstab ${scaleName(scaleFor(currentPage()))}</span></span>${icon('chevronRight')}</button>
+        <button class="row" data-a="smartoc"><span class="row-ic c-orange">${icon('wand')}</span><span class="row-main"><span class="row-title">Inhaltsverzeichnis erkennen</span><span class="row-sub">Überschriften finden · als PDF-Lesezeichen speichern</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="view"><span class="row-ic c-orange">${icon('pages')}</span><span class="row-main"><span class="row-title">Seitenansicht</span><span class="row-sub">${{ single: 'Einzelseite', flip: 'Buch-Umblättern (3D)' }[settings.get('viewMode')] || 'Endlos-Scrollen'} · umschalten</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="tts"><span class="row-ic c-orange">${icon('speaker')}</span><span class="row-main"><span class="row-title">Vorlesen</span><span class="row-sub">Seite laut lesen · Satz leuchtet mit · Tempo 0,8× / 1× / 1,25×</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="reader"><span class="row-ic c-teal">${icon('book')}</span><span class="row-main"><span class="row-title">Lesemodus</span><span class="row-sub">Fließtext fürs Handy · Schriftgröße & Farben</span></span>${icon('chevronRight')}</button>
@@ -2591,6 +2642,7 @@ function moreSheet() {
       el.querySelectorAll('[data-a]').forEach(b => b.onclick = async () => {
         const a = b.dataset.a; api.close();
         if (a === 'toc') return tocSheet();
+        if (a === 'smartoc') return smartOutline();
         if (a === 'find') return import('./docsearch.js').then(m => m.openDocSearch(viewerApi())).catch(e => { console.error(e); toast('Funktion konnte nicht geladen werden', true); });
         if (a === 'measure') { if (E.mode !== 'measure') setMode('measure'); else scaleSheet(); return; }
         if (a === 'view') return viewSheet();
