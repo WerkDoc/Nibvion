@@ -169,7 +169,7 @@ function tabSync() {
 // Aufräumen, bevor ein anderes PDF in den Editor kommt (wie beim Schließen, aber ohne Editor zu)
 async function leaveDoc() {
   await saveNow();
-  E.ocrGen++; ocrQueue = []; releaseEditOcr(); lens?.close();
+  E.ocrGen++; ocrQueue = []; releaseEditOcr(); lens?.close(); import('./docsearch.js').then(m => m.closeDocSearch()).catch(() => {});
   if (E.dirtyThumb) await updateThumb();
   toggleScrubber(false);
   E.sel = null; hideSelMenu(); E.tsel = null; hideTselBar(); insp?.reset(); stopTts();
@@ -361,6 +361,49 @@ function jumpTo(page, top) {
   if (top != null && info && !info.rot) y = Math.max(0, (info.view[3] - top) * scale() - 8);
   sc.scrollTo({ top: Math.max(0, p.el.offsetTop + y - 12), behavior: reduceMotion() ? 'auto' : 'smooth' });
   setTimeout(updPageChip, 450);
+}
+// Weiche Zoom-Fahrt zu einer Fundstelle (Seitenkoordinaten): erst Zoom (falls der Treffer klein ist),
+// dann sanft in die Bildmitte scrollen. Bei „Bewegung reduzieren“ ohne Animation.
+let flyRaf = 0;
+function flyToRect(page, r) {
+  const p = E.pages[page]; if (!p || !r) return;
+  const sc = $('ed-scroll'), wrap = $('ed-pages');
+  cancelAnimationFrame(flyRaf); wrap.style.transition = 'none'; wrap.style.transform = '';
+  const calm = reduceMotion(), vr = sc.getBoundingClientRect();
+  // Zielzoom: Treffer ≈ 55 % der Breite, aber nie kleiner als jetzt und höchstens 2,5×
+  const z0 = E.zoom, want = 0.55 * vr.width / Math.max(8, r.w * scale());
+  const z1 = Math.min(2.5, Math.max(z0, z0 * Math.min(want, 3)));
+  const center = () => {                                // Treffermitte in Scroll-Koordinaten
+    const pr = p.el.getBoundingClientRect(), s = scale();
+    return [sc.scrollLeft + (pr.left - vr.left) + (r.x + r.w / 2) * s, sc.scrollTop + (pr.top - vr.top) + (r.y + r.h / 2) * s];
+  };
+  const goal = () => {                                  // Scroll-Ziel: Treffer horizontal mittig, vertikal bei 40 %
+    const [cx, cy] = center();
+    return [Math.max(0, cx - vr.width / 2), Math.max(0, cy - vr.height * 0.4)];
+  };
+  let k = 1;
+  if (z1 / z0 > 1.06) {
+    // Hit-Mitte bleibt beim Zoomen an derselben Bildschirmstelle; der umgekehrte Transform lässt die Seite „hineinfahren“
+    const [cx, cy] = center(), px = cx - sc.scrollLeft, py = cy - sc.scrollTop;
+    setZoom(z1, px, py); k = z1 / z0;
+    if (!calm) {
+      const wr = wrap.getBoundingClientRect();
+      wrap.style.transformOrigin = `${vr.left + px - wr.left}px ${vr.top + py - wr.top}px`;
+      wrap.style.transform = `scale(${1 / k})`;
+    }
+  }
+  const [gx, gy] = goal(), sx = sc.scrollLeft, sy = sc.scrollTop;
+  if (calm) { sc.scrollLeft = gx; sc.scrollTop = gy; updPageChip(); return; }
+  const dur = Math.min(720, 380 + Math.hypot(gx - sx, gy - sy) * 0.12), t0 = performance.now();
+  const ease = t => 1 - Math.pow(1 - t, 3);
+  const tick = now => {
+    const t = Math.min(1, (now - t0) / dur), e = ease(t);
+    sc.scrollLeft = sx + (gx - sx) * e; sc.scrollTop = sy + (gy - sy) * e;
+    if (k !== 1) wrap.style.transform = `scale(${(1 / k) + (1 - 1 / k) * e})`;
+    if (t < 1) flyRaf = requestAnimationFrame(tick);
+    else { wrap.style.transform = ''; wrap.style.transformOrigin = ''; updPageChip(); }
+  };
+  flyRaf = requestAnimationFrame(tick);
 }
 // Sprung mit „Zurück zur Lesestelle“: Position vorher merken, nach dem Sprung ggf. Pille zeigen
 function leap(to, go) {
@@ -1772,6 +1815,9 @@ export const viewerApi = () => ({
   scrollEl: () => $('ed-scroll'),
   host: () => $('editor'),
   goto: i => jumpTo(i),
+  // Suche: Textstücke ohne automatische Texterkennung (gescannte Seiten nur, wenn schon gelesen)
+  async searchItems(i) { await loadText(i); return E.needOcr[i] ? (Array.isArray(E.ocr[i]) ? E.ocr[i] : []) : textItems(i); },
+  flyTo: (i, r) => flyToRect(i, r),
   async items(i, onOcr) {
     await loadText(i);
     if (E.needOcr[i]) {
@@ -1939,6 +1985,7 @@ function addCentered(base, fx) {
   const maxW = info.w * 0.6; if (w > maxW) { h *= maxW / w; w = maxW; }
   snapshot();
   const o = { id: uid(), page: i, type: 'image', ...base, w, h, x: cx - w / 2, y: cy - h / 2 };
+  if (fx === 'stamp') o.stamp = true;
   E.objects.push(o); E.dirtyThumb = true;
   if (E.tool !== 'select') { E.tool = 'select'; renderToolbar(); }
   if (fx === 'stamp' && !noMotion()) { dropStamp(o); return; }
@@ -2449,7 +2496,8 @@ function moreSheet() {
   sheet({
     title: E.doc.name,
     html: `
-      <div class="menu-grid" style="margin-bottom:16px${E.outline ? ';grid-template-columns:repeat(4,1fr)' : ''}">
+      <div class="menu-grid" style="margin-bottom:16px;grid-template-columns:repeat(${E.outline ? 5 : 4},1fr)">
+        <button data-a="find"><span class="qt-ic c-red">${icon('search')}</span>Suchen</button>
         <button data-a="share"><span class="qt-ic c-blue">${icon('share')}</span>Teilen</button>
         <button data-a="download"><span class="qt-ic c-green">${icon('download')}</span>Sichern</button>
         <button data-a="pages"><span class="qt-ic c-violet">${icon('pages')}</span>Seiten</button>
@@ -2468,6 +2516,7 @@ function moreSheet() {
         <button class="row" data-a="explode"><span class="row-ic c-violet">${icon('layers')}</span><span class="row-main"><span class="row-title">3D-Ebenen-Explosion</span><span class="row-sub">Seite in Hintergrund, Bilder, Text, Vektoren & Stempel zerlegen</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="fold3d"><span class="row-ic c-orange">${icon('foldSheet')}</span><span class="row-main"><span class="row-title">3D-Falt-Simulator</span><span class="row-sub">Flyer & Klappkarten in 3D falten · S. 1 außen, S. 2 innen</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="present"><span class="row-ic c-violet">${icon('present')}</span><span class="row-main"><span class="row-title">Präsentieren</span><span class="row-sub">Vollbild mit Laserpointer</span></span>${icon('chevronRight')}</button>
+        <button class="row" data-a="protocol"><span class="row-ic c-orange">${icon('toc')}</span><span class="row-main"><span class="row-title">Zusammenfassungs-Seite erstellen</span><span class="row-sub">Markierungen, Notizen, Lesezeichen & Stempel als Protokoll</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="info"><span class="row-ic c-blue">${icon('gauge')}</span><span class="row-main"><span class="row-title">Dokument-Info & Qualitäts-Check</span><span class="row-sub">Format, Schriften, Bildauflösung, Formularfelder</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="fix"><span class="row-ic c-red">${icon('lock')}</span><span class="row-main"><span class="row-title">Als schreibgeschütztes PDF fixieren</span><span class="row-sub">Flatten: Felder, Stempel, Unterschriften fest einbrennen</span></span>${icon('chevronRight')}</button>
       </div>
@@ -2487,6 +2536,7 @@ function moreSheet() {
       el.querySelectorAll('[data-a]').forEach(b => b.onclick = async () => {
         const a = b.dataset.a; api.close();
         if (a === 'toc') return tocSheet();
+        if (a === 'find') return import('./docsearch.js').then(m => m.openDocSearch(viewerApi())).catch(e => { console.error(e); toast('Funktion konnte nicht geladen werden', true); });
         if (a === 'measure') { if (E.mode !== 'measure') setMode('measure'); else scaleSheet(); return; }
         if (a === 'view') return viewSheet();
         if (a === 'present') return present();
@@ -2498,6 +2548,7 @@ function moreSheet() {
         if (a === 'reader') return reader();
         if (a === 'tts') return import('./speaker.js').then(m => m.openSpeaker(viewerApi())).catch(e => { console.error(e); toast('Funktion konnte nicht geladen werden', true); });
         if (a === 'info') return docInfo();
+        if (a === 'protocol') return protocolHere();
         if (a === 'fix') return fixSheet();
         try {
           if (a === 'share') return shareSheet();
@@ -2599,6 +2650,26 @@ async function pageView(mode, auto = false) {
     if (r.page !== currentPage()) { const p = E.pages[r.page]; if (p) $('ed-scroll').scrollTop = Math.max(0, p.el.offsetTop - 12); updPageChip(); rerenderVisible(); }
   } catch (e) { console.error(e); busy(false); toast('Ansicht konnte nicht geöffnet werden', true); }
   finally { E.hidden = false; if (E.open) rerenderVisible(); if (temp) setTimeout(() => closePdf(temp), 600); }
+}
+
+// ======================= Zusammenfassungs-Seite (Protokoll) =======================
+async function protocolHere() {
+  const c0 = toolCtxFn?.(); if (!c0 || !E.doc) return;
+  try {
+    await saveNow();
+    const id = E.doc.id;
+    const ctx = { ...c0,
+      // Ersetzen im offenen Dokument: gespeicherte PDF neu laden (Seitenindizes verschieben sich)
+      storeResult: async (d, bytes, suffix, asCopy) => {
+        const rid = await c0.storeResult(d, bytes, suffix, asCopy);
+        if (!asCopy && E.doc?.id === id) {
+          await loadDoc(id); await loadDocument(); setMode(E.mode, true); await updateThumb(); E.dirtyThumb = false;
+        }
+        return rid;
+      } };
+    const { protocolSheet } = await import('./protocol.js');
+    await protocolSheet({ ...E.doc, objects: E.objects }, ctx);
+  } catch (e) { console.error(e); busy(false); toast('Funktion konnte nicht geladen werden', true); }
 }
 
 // ======================= Leuchttisch =======================

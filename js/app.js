@@ -36,7 +36,7 @@ import { saveCard } from './savecard.js';
 import { lockSvg, vaultLock } from './vaultlock.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.92.1';
+export const VERSION = '1.93.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -406,6 +406,7 @@ const TOOL_GROUPS = [
     { id: 'img2pdf', label: 'Bilder → PDF', sub: 'Fotos & Screenshots zusammenfassen', icon: 'images', c: 'c-blue' },
     { id: 'collage', label: 'Foto-Collage', sub: 'Fotos als Magazin-PDF: Raster, Titelbild, Streifen, Polaroid', icon: 'collage', c: 'c-violet' },
     { id: 'merge', label: 'PDFs zusammenfügen', sub: 'Mehrere PDFs zu einem', icon: 'merge', c: 'c-orange' },
+    { id: 'protocol', label: 'Zusammenfassungs-Seite erstellen', sub: 'Markierungen, Notizen & Stempel als Protokoll', icon: 'toc', c: 'c-orange' },
     { id: 'split', label: 'PDF aufteilen', sub: 'Seiten als eigene PDFs speichern', icon: 'split', c: 'c-teal' },
     { id: 'compare', label: 'PDFs vergleichen', sub: 'Zwei Versionen Seite für Seite – Unterschiede markiert', icon: 'compare', c: 'c-orange' },
     { id: 'fold3d', label: '3D-Falt-Simulator', sub: 'Flyer, Klappkarten & Briefe (DIN lang, C5, C6) in 3D falten & Umschlag-Fenster prüfen', icon: 'foldSheet', c: 'c-orange' },
@@ -467,6 +468,7 @@ const TOOL_KEYS = {
   flipbook: 'flipbook html blättern magazin 3d', gif: 'gif animation slideshow', pdf2word: 'word docx bearbeitbar umwandeln', translate: 'übersetzen sprache englisch deepl',
   pdf2excel: 'excel xlsx tabelle umwandeln', ocr: 'ocr texterkennung durchsuchbar scan kopieren', text: 'text kopieren txt extrahieren auslesen',
   compress: 'komprimieren verkleinern kleiner größe mb email', wm: 'wasserzeichen vertraulich kopie entwurf', redact: 'schwärzen zensieren datenschutz entfernen',
+  protocol: 'protokoll zusammenfassung zusammenfassungsseite anmerkungen kommentare markierungen notizen lesezeichen stempel übersicht inhaltsübersicht report',
   protect: 'passwort schützen verschlüsseln sperren sicher', sigs: 'unterschriften vorlagen', stamps: 'stempel vorlagen',
 };
 const TOOL_CATS = [['', 'Alle'], ['Bearbeiten', 'Bearbeiten'], ['Erstellen', 'Erstellen'], ['Konvertieren', 'Konvertieren'], ['Schützen & Optimieren', 'Schützen'], ['Automatisieren', 'Automatisieren'], ['Vorlagen', 'Vorlagen']];
@@ -644,6 +646,7 @@ function runTool(id) {
     case 'redact': return docPicker('Schwärzen', 'Namen, Adressen, Kontonummern … endgültig aus der PDF entfernen – nicht nur abdecken.', redactDoc);
     case 'form': return docPicker('Formular ausfüllen', 'Für PDFs mit ausfüllbaren Feldern (Anträge, Verträge, Formulare).', formDoc);
     case 'compare': return import('./compare.js').then(m => m.compareSheet(toolCtx())).catch(e => { console.error(e); toast('Funktion konnte nicht geladen werden', true); });
+    case 'protocol': return docPicker('Zusammenfassungs-Seite', 'Alle Markierungen, Notizen, Lesezeichen und Stempel werden als übersichtliches Protokoll zusammengefasst – vorne einfügen oder als eigene PDF.', d => lazyTool('./protocol.js', 'protocolSheet', d));
     case 'split': return docPicker('PDF aufteilen', 'Seiten oder Bereiche als eigene PDFs speichern.', splitDoc);
     case 'sigs': return signatureSheet(null);
     case 'stamps': return stampSheet(null);
