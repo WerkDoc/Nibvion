@@ -424,10 +424,12 @@ async function selAction(a) {
     sheet({
       title: `${docs.length} ausgewählt`,
       html: `<div class="menu"><button class="row" data-m="share"><span class="row-ic c-blue">${icon('share')}</span><span class="row-main"><span class="row-title">Als einzelne PDFs teilen</span></span></button>
+        ${docs.length > 1 ? `<button class="row" data-m="radar"><span class="row-ic c-green">${icon('radar')}</span><span class="row-main"><span class="row-title">Rechnungs-Radar (Excel/CSV)</span><span class="row-sub">${docs.length} Belege auslesen · Netto, MwSt., Brutto als Tabelle</span></span></button>` : ''}
         <button class="row" data-m="inv"><span class="row-ic c-green">${icon('calendar')}</span><span class="row-main"><span class="row-title">Rechnungen nach Monat ablegen</span><span class="row-sub">Datum aus jeder PDF lesen · Monatsordner</span></span></button>
         <button class="row" data-m="fav"><span class="row-ic c-red">${icon(allFav ? 'heartFill' : 'heart')}</span><span class="row-main"><span class="row-title">${allFav ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'}</span></span></button></div>`,
       onMount(el, api) {
         el.querySelector('[data-m="share"]').onclick = () => { api.close(); shareMany(docs); };
+        el.querySelector('[data-m="radar"]')?.addEventListener('click', () => { api.close(); endSel(); ctx.radar?.(docs); });
         el.querySelector('[data-m="inv"]').onclick = () => { api.close(); endSel(); ctx.invoices?.({ docs }); };
         el.querySelector('[data-m="fav"]').onclick = async () => {
           api.close();

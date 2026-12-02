@@ -60,6 +60,7 @@ const P = {
   merge: '<rect x="3" y="3" width="8" height="11" rx="1.5"/><rect x="13" y="10" width="8" height="11" rx="1.5"/><path d="M7 17v1a2 2 0 0 0 2 2h1M17 7V6a2 2 0 0 0-2-2h-1"/>',
   pages: '<rect x="4" y="3" width="7" height="9" rx="1.5"/><rect x="13" y="3" width="7" height="9" rx="1.5"/><rect x="4" y="14" width="7" height="7" rx="1.5"/><path d="M16.5 15v5M14 17.5h5"/>',
   word: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="m8 12 1.2 5L11 13l1.8 4L14 12"/>',
+  radar: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6.4-6.4"/><circle cx="15.5" cy="9" r="1" fill="currentColor"/><circle cx="8.6" cy="14.6" r=".9" fill="currentColor"/>',
   excel: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="m9 12 5 6M14 12l-5 6"/>',
   ppt: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M10 18v-6h2.5a2 2 0 0 1 0 4H10"/>',
   text: '<path d="M4 7V4h16v3M9 20h6M12 4v16"/>',
