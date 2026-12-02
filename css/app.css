@@ -3363,3 +3363,22 @@ svg.layer .vpin-pop .vpin { transform-box: fill-box; transform-origin: center; a
 .vp-x .ico { width: 15px; height: 15px; }
 @media (max-width: 440px) { .vplayer { flex-wrap: wrap; padding-right: 10px; } .vp-x { display: none; } .vp-mid { flex-basis: calc(100% - 60px); } .vp-side { flex: 1 0 100%; justify-content: flex-end; } }
 @media (prefers-reduced-motion: reduce) { .vplayer { transition: opacity .15s; transform: none; } .vplayer.playing .vp-wave i { animation: none !important; } }
+
+/* ---------- Smart-Outline (Inhaltsverzeichnis erkennen) ---------- */
+.so-row .toc-main { padding-left: 14px; }
+.so-act { flex: none; display: flex; align-items: center; padding-right: 4px; }
+.so-act button { width: 30px; height: 40px; display: grid; place-items: center; color: var(--text2); transition: opacity .15s, transform .2s var(--spring); }
+.so-act button:active { transform: scale(.85); }
+.so-act button:disabled { opacity: .25; }
+.so-act .ico { width: 16px; height: 16px; }
+.so-act [data-a="del"] { color: var(--danger); }
+.so-prog { padding: 26px 6px 18px; }
+.so-bar { height: 6px; border-radius: 4px; background: var(--card2); overflow: hidden; }
+.so-bar i { display: block; height: 100%; width: 0; border-radius: 4px; background: var(--grad); transition: width .25s var(--ease); }
+
+/* ---------- Empfänger-Platzhalter (Signatur-Laufzettel) ---------- */
+.slot-box { fill: rgba(255,106,91,.14); stroke: #ff6a5b; stroke-width: 1.2; stroke-dasharray: 5 3; }
+.slot-t { fill: #e2503f; font-weight: 700; font-family: -apple-system, Helvetica, Arial, sans-serif; pointer-events: none; }
+.slot-lab { fill: #e2503f; font-weight: 700; font-family: -apple-system, Helvetica, Arial, sans-serif; pointer-events: none; opacity: .9; }
+.slot-x { fill: #ff6a5b; font-family: Helvetica, Arial, sans-serif; pointer-events: none; opacity: .8; }
+.slot-line { stroke: #ff6a5b; stroke-width: .7; opacity: .7; pointer-events: none; }

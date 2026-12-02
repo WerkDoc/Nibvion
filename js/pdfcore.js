@@ -147,6 +147,59 @@ export function pdfFontInfo(fontObj, style) {
 }
 
 // Objekte dauerhaft ins PDF schreiben
+// Empfänger-Platzhalter → echte AcroForm-Felder: Signaturfeld (/Sig) bzw. Textfeld (Datum/Ort, Initialen).
+// Das Aussehen (gestrichelter Korall-Slot, Beschriftung) wird als Seiteninhalt gezeichnet; die Felder liegen
+// darüber ohne eigenen Rahmen, damit sie auf jedem Gerät sauber aussehen und antippbar sind.
+const SLOT_TXT = { sig: 'Hier unterschreiben', date: 'Datum / Ort', init: 'Initialen' };
+async function slotFields(doc, slots, infos, font, safe) {
+  const { PDFName, PDFHexString, rgb, degrees, TextAlignment } = L();
+  const form = doc.getForm(), pages = doc.getPages();
+  const hv = await font(false), hvb = await font(true);
+  const used = new Set(form.getFields().map(f => f.getName()));
+  const coral = rgb(1, 0.416, 0.29), ink = rgb(0.07, 0.075, 0.09);
+  let n = 0;
+  for (const o of slots) {
+    const page = pages[o.page], info = infos[o.page], M = mapper(info), R = degrees(info.rot);
+    const kind = SLOT_TXT[o.slot] ? o.slot : 'sig', label = String(o.label || '').trim();
+    const a = M(o.x, o.y), b = M(o.x + o.w, o.y + o.h);
+    const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y), w = Math.abs(a.x - b.x), h = Math.abs(a.y - b.y);
+    // Sichtbarer Slot (Editor-Koordinaten über origin, damit die Seitendrehung stimmt)
+    const origin = M(0, 0), r = 4, X = o.x, Y = o.y, W = o.w, H = o.h;
+    const d = `M${X + r} ${Y}H${X + W - r}Q${X + W} ${Y} ${X + W} ${Y + r}V${Y + H - r}Q${X + W} ${Y + H} ${X + W - r} ${Y + H}H${X + r}Q${X} ${Y + H} ${X} ${Y + H - r}V${Y + r}Q${X} ${Y} ${X + r} ${Y}Z`;
+    page.drawSvgPath(d, { x: origin.x, y: origin.y, rotate: R, color: coral, opacity: 0.13, borderColor: coral, borderWidth: 1, borderOpacity: 0.9, borderDashArray: [4, 3] });
+    const cap = safe(hvb, SLOT_TXT[kind] + (label ? ' · ' + label : ''));
+    const cs = Math.max(5, Math.min(7.5, o.w / Math.max(8, cap.length * 0.62)));
+    const cp = M(o.x + 3, o.y - 3);
+    page.drawText(cap, { x: cp.x, y: cp.y, size: cs, font: hvb, color: coral, rotate: R });
+    if (kind === 'sig') {
+      page.drawLine({ start: M(o.x + 6, o.y + o.h * 0.74), end: M(o.x + o.w - 6, o.y + o.h * 0.74), thickness: 0.6, color: coral, opacity: 0.7 });
+      const xp = M(o.x + 5, o.y + o.h * 0.68);
+      page.drawText('x', { x: xp.x, y: xp.y, size: Math.min(10, o.h * 0.3), font: hv, color: coral, opacity: 0.8, rotate: R });
+    }
+    // Eindeutiger Feldname
+    const slug = label.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\W+/g, '_').replace(/^_|_$/g, '');
+    let name; do { name = `Nibvion_${kind}${slug ? '_' + slug : ''}_${++n}`; } while (used.has(name));
+    used.add(name);
+    const tip = safe(hv, [{ sig: 'Hier unterschreiben', date: 'Datum / Ort eintragen', init: 'Initialen eintragen' }[kind], label].filter(Boolean).join(' – '));
+    if (kind === 'sig') {
+      // pdf-lib kennt keine Signaturfelder → Widget-Annotation mit /FT /Sig selbst anlegen
+      const ctx = doc.context;
+      const ref = ctx.register(ctx.obj({
+        Type: 'Annot', Subtype: 'Widget', FT: 'Sig', T: PDFHexString.fromText(name), TU: PDFHexString.fromText(tip),
+        Rect: [x, y, x + w, y + h], F: 4, P: page.ref, MK: {},
+      }));
+      page.node.addAnnot(ref);
+      form.acroForm.addField(ref);
+    } else {
+      const tf = form.createTextField(name);
+      tf.addToPage(page, { x, y, width: w, height: h, borderWidth: 0, backgroundColor: rgb(1, 0.925, 0.91), textColor: ink, font: hv });
+      tf.setFontSize(Math.max(6, Math.min(12, h * 0.5)));
+      tf.setAlignment(TextAlignment.Center);
+      tf.acroField.dict.set(PDFName.of('TU'), PDFHexString.fromText(tip));
+    }
+  }
+}
+
 export async function flatten(bytes, objects, infos) {
   const { PDFDocument, StandardFonts, degrees, BlendMode, LineCapStyle, LineJoinStyle, setLineJoin, pushGraphicsState, popGraphicsState, concatTransformationMatrix } = L();
   const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
@@ -237,6 +290,8 @@ export async function flatten(bytes, objects, infos) {
     }
     if (rotated) page.pushOperators(popGraphicsState());
   }
+  const slots = objects.filter(o => o.type === 'slot' && pages[o.page] && infos[o.page]);
+  if (slots.length) await slotFields(doc, slots, infos, font, safe);
   return doc.save();
 }
 
