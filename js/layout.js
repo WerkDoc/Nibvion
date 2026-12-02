@@ -283,7 +283,8 @@ export async function posterSheet(d) {
       <div class="ps-row"><span>Papier A4</span>${opt('orient', ['auto', 'p', 'l'], 'auto', v => ({ auto: 'Auto', p: 'Hoch', l: 'Quer' })[v])}</div>
       <div class="ps-row"><span>Schnittmarken & Beschriftung</span>${opt('marks', ['1', '0'], '1', v => v === '1' ? 'An' : 'Aus')}</div>
       <div class="ps-row"><span>Übersichtsseite</span>${opt('overview', ['1', '0'], '1', v => v === '1' ? 'An' : 'Aus')}</div>
-      <div class="btn-row"><button class="btn primary" data-ok>${icon('grid')} Poster erstellen</button></div>`,
+      <div class="btn-row"><button class="btn" data-ar>${icon('arWall')} An der Wand testen (AR-Vorschau)</button></div>
+      <div class="btn-row" style="margin-top:10px"><button class="btn primary" data-ok>${icon('grid')} Poster erstellen</button></div>`,
     onMount(el, api) {
       const $ = s => el.querySelector(s), cv = $('[data-cv]');
       const draw = () => {
@@ -330,6 +331,10 @@ export async function posterSheet(d) {
         const n = S.page + +b.dataset.pg; if (n < 0 || n >= N) return;
         S.page = n; haptic(); await loadThumb(); draw();
       });
+      $('[data-ar]').onclick = async () => {
+        try { const { arWall } = await import('./arwall.js'); await arWall({ pdf, page: S.page, name: d.name }); }
+        catch (e) { console.error(e); toast('AR-Vorschau konnte nicht geöffnet werden', true); }
+      };
       $('[data-ok]').onclick = async () => {
         api.close(); busy(true, 'Poster wird erstellt …');
         try {

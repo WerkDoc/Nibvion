@@ -2515,6 +2515,7 @@ function moreSheet() {
         <button class="row" data-a="lightbox"><span class="row-ic c-amber">${icon('lightbox')}</span><span class="row-main"><span class="row-title">Leuchttisch</span><span class="row-sub">Seiten frei auslegen, vergleichen & neu sammeln</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="explode"><span class="row-ic c-violet">${icon('layers')}</span><span class="row-main"><span class="row-title">3D-Ebenen-Explosion</span><span class="row-sub">Seite in Hintergrund, Bilder, Text, Vektoren & Stempel zerlegen</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="fold3d"><span class="row-ic c-orange">${icon('foldSheet')}</span><span class="row-main"><span class="row-title">3D-Falt-Simulator</span><span class="row-sub">Flyer & Klappkarten in 3D falten · S. 1 außen, S. 2 innen</span></span>${icon('chevronRight')}</button>
+        <button class="row" data-a="arwall"><span class="row-ic c-teal">${icon('arWall')}</span><span class="row-main"><span class="row-title">An der Wand testen (AR-Vorschau)</span><span class="row-sub">Seite live im Kamerabild an die Wand hängen · A4–A1, Rahmen, Foto</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="present"><span class="row-ic c-violet">${icon('present')}</span><span class="row-main"><span class="row-title">Präsentieren</span><span class="row-sub">Vollbild mit Laserpointer</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="protocol"><span class="row-ic c-orange">${icon('toc')}</span><span class="row-main"><span class="row-title">Zusammenfassungs-Seite erstellen</span><span class="row-sub">Markierungen, Notizen, Lesezeichen & Stempel als Protokoll</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="info"><span class="row-ic c-blue">${icon('gauge')}</span><span class="row-main"><span class="row-title">Dokument-Info & Qualitäts-Check</span><span class="row-sub">Format, Schriften, Bildauflösung, Formularfelder</span></span>${icon('chevronRight')}</button>
@@ -2542,6 +2543,7 @@ function moreSheet() {
         if (a === 'present') return present();
         if (a === 'explode') return explode();
         if (a === 'fold3d') return fold3d();
+        if (a === 'arwall') return arWallHere();
         if (a === 'lens') return toggleLens();
         if (a === 'spotlight') return spotlight();
         if (a === 'lightbox') return lightboxHere();
@@ -2731,6 +2733,19 @@ async function toggleLens(on = !lens) {
 }
 
 // ======================= 3D-Falt-Simulator =======================
+async function arWallHere() {
+  if (!E.pdf || !E.doc) return;
+  E.sel = null; hideSelMenu(); clearTsel();
+  const pg = currentPage();
+  let pdf = E.pdf, temp = null;
+  try {
+    if (E.objects.length) { busy(true, 'Vorschau wird vorbereitet …'); temp = pdf = await loadPdf(await exportBytes()); busy(false); }
+    const { arWall } = await import('./arwall.js');
+    await arWall({ pdf, page: pg, name: E.doc.name });
+  } catch (e) { console.error(e); busy(false); toast('AR-Vorschau konnte nicht geöffnet werden', true); }
+  finally { if (temp) setTimeout(() => closePdf(temp), 600); }
+}
+
 async function fold3d() {
   if (!E.pdf || !E.doc) return;
   E.sel = null; hideSelMenu(); clearTsel();
