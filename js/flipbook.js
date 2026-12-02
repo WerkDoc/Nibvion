@@ -8,6 +8,7 @@ import { sheet, toast, busy, haptic, esc } from './ui.js';
 import { loadPdf, closePdf } from './pdfcore.js';
 import { db } from './db.js';
 import { shareBytes } from './editor.js';
+import { voiceBase64 } from './voice.js';
 
 const QUALITY = {
   std: { label: 'Standard', sub: 'Kleine Datei, ideal zum Verschicken', px: 1300, q: 0.8 },
@@ -16,33 +17,37 @@ const QUALITY = {
 
 export function flipbookSheet(d) {
   if (!d) return;
-  let qual = 'std', sound = true;
+  let qual = 'std', sound = true, voice = true;
+  const nVoice = (d.objects || []).filter(o => o.type === 'voice' && o.flip).length;
   sheet({
     title: 'Als 3D-Flipbook exportieren',
     html: `<p style="color:var(--text2);margin:0 2px 12px;font-size:14px;line-height:1.45">„${esc(d.name)}“ wird zu <b style="color:var(--text)">einer einzigen .html-Datei</b>. Der Empfänger öffnet sie im Browser (Handy oder PC) und blättert wie in einem echten Magazin – ohne App, ohne Internet.</p>
       <div class="lbl" style="margin-top:0">Qualität</div>
       <div class="menu" data-q>${Object.entries(QUALITY).map(([k, o]) => `<button class="row ${k === qual ? 'sel' : ''}" data-v="${k}"><span class="row-main"><span class="row-title">${o.label}</span><span class="row-sub" style="display:block">${o.sub}</span></span><span class="radio"></span></button>`).join('')}</div>
       <div class="row" style="padding:14px 2px 4px;border:0"><div class="row-main"><div class="row-title">Blättersound</div><div class="row-sub">Dezentes Papierrascheln (im Flipbook abschaltbar)</div></div><div class="seg" data-snd><button class="on" data-v="1">An</button><button data-v="0">Aus</button></div></div>
+      ${nVoice ? `<div class="row" style="padding:10px 2px 4px;border:0"><div class="row-main"><div class="row-title">Sprachnotizen einbetten</div><div class="row-sub">${nVoice} Pin${nVoice === 1 ? '' : 's'} – der Empfänger hört sie beim Blättern (mit eingebettet, vergrößert die Datei)</div></div><div class="seg" data-vc><button class="on" data-v="1">An</button><button data-v="0">Aus</button></div></div>` : ''}
       <p style="color:var(--text3);font-size:12.5px;margin:6px 2px 0">Geschätzte Größe: <span data-est>…</span></p>
       <div class="btn-row"><button class="btn primary" data-go>${icon('book')} Flipbook erstellen</button></div>`,
     onMount(el, api) {
       const est = () => { const per = qual === 'hi' ? 520 : 190; el.querySelector('[data-est]').textContent = `ca. ${Math.max(1, Math.round((d.pages || 1) * per / 1024 * 10) / 10).toString().replace('.', ',')} MB (${d.pages || 1} Seiten)`; };
       el.querySelectorAll('[data-q] [data-v]').forEach(b => b.onclick = () => { qual = b.dataset.v; haptic(); el.querySelectorAll('[data-q] .row').forEach(x => x.classList.toggle('sel', x === b)); est(); });
       el.querySelectorAll('[data-snd] button').forEach(b => b.onclick = () => { sound = b.dataset.v === '1'; el.querySelectorAll('[data-snd] button').forEach(x => x.classList.toggle('on', x === b)); });
+      el.querySelectorAll('[data-vc] button').forEach(b => b.onclick = () => { voice = b.dataset.v === '1'; el.querySelectorAll('[data-vc] button').forEach(x => x.classList.toggle('on', x === b)); });
       est();
-      el.querySelector('[data-go]').onclick = async () => { api.close(); await exportFlipbook(d, qual, sound); };
+      el.querySelector('[data-go]').onclick = async () => { api.close(); await exportFlipbook(d, qual, sound, voice); };
     },
   });
 }
 
-async function exportFlipbook(d, qual, sound) {
+async function exportFlipbook(d, qual, sound, voice = false) {
   const Q = QUALITY[qual];
   busy(true, 'Flipbook wird vorbereitet …', { scan: d.thumb });
   let pdf;
   try {
     const f = await db.get('files', d.id);
     pdf = await loadPdf(f.data);
-    const pages = [];
+    const pages = [], audio = [];
+    const pins = voice ? (d.objects || []).filter(o => o.type === 'voice' && o.flip) : [];
     for (let i = 1; i <= pdf.numPages; i++) {
       busy(true, `Seite ${i} von ${pdf.numPages} wird gerendert …`);
       const p = await pdf.getPage(i), v = p.getViewport({ scale: 1 });
@@ -50,12 +55,19 @@ async function exportFlipbook(d, qual, sound) {
       const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
       const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
       await p.render({ canvasContext: g, viewport: vp }).promise;
-      pages.push({ w: c.width, h: c.height, d: c.toDataURL('image/jpeg', Q.q).split(',')[1] });
+      const pg = { w: c.width, h: c.height, d: c.toDataURL('image/jpeg', Q.q).split(',')[1] };
+      for (const o of pins) {                                   // Sprachnotiz-Pins dieser Seite (Position als Anteil der Seite)
+        if (o.page !== i - 1) continue;
+        const a = await voiceBase64(d.id, o.id); if (!a) continue;
+        audio.push({ m: a.mime, d: a.d, t: o.dur || 0, p: o.peaks || [] });
+        (pg.pins ||= []).push({ x: +((o.x + o.w / 2) / v.width).toFixed(4), y: +((o.y + o.h / 2) / v.height).toFixed(4), a: audio.length - 1 });
+      }
+      pages.push(pg);
       c.width = c.height = 0;
     }
     busy(true, 'Flipbook wird verpackt …');
     const title = d.name.replace(/\.pdf$/i, '');
-    const html = buildHtml(title, pages, sound);
+    const html = buildHtml(title, pages, sound, audio);
     const bytes = new TextEncoder().encode(html);
     busy(false);
     await shareBytes(bytes, title + ' (Flipbook).html', 'text/html');
@@ -69,8 +81,8 @@ async function exportFlipbook(d, qual, sound) {
 // ---------------------------------------------------------------------------------
 const escHtml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-export function buildHtml(title, pages, sound = true) {
-  const data = JSON.stringify({ title, sound, pages }).replace(/</g, '\\u003c');
+export function buildHtml(title, pages, sound = true, audio = []) {
+  const data = JSON.stringify({ title, sound, pages, audio }).replace(/</g, '\\u003c');
   return `<!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -88,6 +100,7 @@ export function buildHtml(title, pages, sound = true) {
     <button id="snd" aria-label="Ton"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path class="w" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="x" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
     <button id="fs" aria-label="Vollbild"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
   </footer>
+  <div id="vp" aria-hidden="true"><button id="vpp" aria-label="Abspielen"><svg viewBox="0 0 24 24"><path class="a" d="M8 5.5v13l11-6.5z"/><g class="b"><rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/></g></svg></button><div id="vpw"></div><span id="vpt">0:00</span><button id="vps" aria-label="Geschwindigkeit">1×</button><button id="vpx" aria-label="Schließen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div id="brand">Erstellt mit Nibvion</div>
 </div>
 <script type="application/json" id="data">${data}</script>
@@ -138,6 +151,26 @@ html,body{height:100%;overflow:hidden;background:#1b1d22;color:#eceef2;font:15px
 @keyframes sp{to{transform:rotate(360deg)}}
 .uioff #top{opacity:0;transform:translateY(-12px);pointer-events:none}.uioff #bar{opacity:0;transform:translateY(12px);pointer-events:none}
 .zoomed #stage{cursor:move}
+.vpin{position:absolute;width:34px;height:34px;margin:-17px 0 0 -17px;border:0;padding:0;border-radius:50%;background:linear-gradient(135deg,#ff6a5b,#ffa15a);box-shadow:0 2px 8px rgba(0,0,0,.4),0 0 0 2px #fff;display:grid;place-items:center;cursor:pointer;z-index:2;pointer-events:auto;transition:transform .2s}
+.vpin:active{transform:scale(.88)}
+.vpin svg{width:18px;height:18px;fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}.vpin svg rect{fill:#fff}
+.vpin::before,.vpin::after{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid #ff6a5b;opacity:0;animation:vring 2.8s ease-out infinite;pointer-events:none}
+.vpin::after{animation-delay:1.4s}
+.vpin.on{box-shadow:0 2px 8px rgba(0,0,0,.4),0 0 0 3px #ffd2b8}
+@keyframes vring{0%{opacity:.6;transform:scale(1)}70%,100%{opacity:0;transform:scale(2.2)}}
+#vp{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 76px);width:min(92vw,420px);transform:translate(-50%,24px) scale(.96);opacity:0;pointer-events:none;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:22px;background:rgba(34,37,43,.85);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);border:1px solid rgba(255,255,255,.12);box-shadow:0 14px 40px rgba(0,0,0,.5);z-index:20;transition:opacity .25s,transform .4s cubic-bezier(.2,.9,.3,1.2)}
+#vp.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+#vp button{flex:none;border:0;color:#fff;cursor:pointer;display:grid;place-items:center;transition:transform .18s}#vp button:active{transform:scale(.9)}
+#vpp{width:42px;height:42px;border-radius:50%;background:linear-gradient(135deg,#ff6a5b,#ffa15a)}
+#vpp svg{width:22px;height:22px;fill:#fff}#vpp .b{display:none}#vp.pl #vpp .a{display:none}#vp.pl #vpp .b{display:inline}
+#vpw{flex:1;min-width:0;height:30px;display:flex;align-items:center;gap:2px;cursor:pointer}
+#vpw i{flex:1;min-width:2px;border-radius:2px;background:rgba(255,255,255,.28)}#vpw i.d{background:#ff8a5b}
+#vp.pl #vpw i.d{animation:vbar 1s ease-in-out infinite}#vp.pl #vpw i:nth-child(3n){animation-delay:.15s}#vp.pl #vpw i:nth-child(3n+1){animation-delay:.3s}
+@keyframes vbar{50%{transform:scaleY(.72)}}
+#vpt{flex:none;font-size:12px;color:rgba(255,255,255,.7);font-variant-numeric:tabular-nums}
+#vps{min-width:42px;height:30px;padding:0 8px;border-radius:15px;background:rgba(255,255,255,.12);font:700 13px/1 inherit}#vps.on{background:linear-gradient(135deg,#ff6a5b,#ffa15a)}
+#vpx{width:28px;height:28px;border-radius:14px;background:transparent}#vpx svg{width:16px;height:16px;fill:none;stroke:rgba(255,255,255,.6);stroke-width:2.2;stroke-linecap:round}
+@media (prefers-reduced-motion:reduce){.vpin::before,.vpin::after,#vp.pl #vpw i.d{animation:none}#vp{transition:opacity .15s}}
 @media (prefers-reduced-motion:reduce){#zoom,#top,#bar{transition:none}}
 `;
 
@@ -159,7 +192,13 @@ var L,R,leafHost,castL,castR;
 // ---------- Aufteilung: einzeln oder Doppelseite ----------
 function spreads(){return S.dbl?Math.floor(N/2)+1:N}
 function slots(s){if(!S.dbl)return{l:-1,r:s};return{l:s===0?-1:2*s-1,r:2*s<N?2*s:-1}}
-function bg(el,i){if(i<0||i>=N){el.classList.add('empty');el.style.backgroundImage='';return}el.classList.remove('empty');el.style.backgroundImage='url('+urls[i]+')'}
+function bg(el,i){
+  var o=el.querySelectorAll('.vpin');for(var q=0;q<o.length;q++)o[q].remove();
+  if(i<0||i>=N){el.classList.add('empty');el.style.backgroundImage='';return}el.classList.remove('empty');el.style.backgroundImage='url('+urls[i]+')';
+  var ps=D.pages[i].pins;if(ps)for(var k=0;k<ps.length;k++){var b=document.createElement('button');b.className='vpin';b.setAttribute('aria-label','Sprachnotiz abspielen');
+    b.style.left=(ps[k].x*100)+'%';b.style.top=(ps[k].y*100)+'%';b.dataset.a=ps[k].a;
+    b.innerHTML='<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6"/></svg>';el.appendChild(b)}
+}
 
 function layout(){
   var W=stage.clientWidth-24,H=stage.clientHeight-16,p0=D.pages[0],ar=p0.w/p0.h;
@@ -261,6 +300,30 @@ function rustle(){
 function sndUi(){$('snd').classList.toggle('off',!S.sound)}
 $('snd').onclick=function(){S.sound=!S.sound;sndUi();if(S.sound)rustle()};sndUi();
 
+// ---------- Sprachnotizen ----------
+var AU=null,AI=-1,AURL={},VP=$('vp'),vpw=$('vpw'),curPin=null,spd=1;
+function vfmt(s){s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+('0'+(s%60)).slice(-2)}
+function aUrl(i){if(AURL[i])return AURL[i];var a=D.audio[i],b=atob(a.d),u=new Uint8Array(b.length);for(var k=0;k<b.length;k++)u[k]=b.charCodeAt(k);return AURL[i]=URL.createObjectURL(new Blob([u],{type:a.m}))}
+function vpaint(){if(!AU)return;var T=AU.duration&&isFinite(AU.duration)?AU.duration:(D.audio[AI].t||1),f=Math.min(1,AU.currentTime/T),bs=vpw.children,n=Math.floor(f*bs.length);
+  for(var k=0;k<bs.length;k++)bs[k].className=k<n?'d':'';$('vpt').textContent=vfmt(AU.currentTime)+' / '+vfmt(T);if(!AU.paused)requestAnimationFrame(vpaint)}
+function playAudio(i,pin){
+  var a=D.audio[i];if(!a)return;
+  if(AU&&AI===i){if(AU.paused)AU.play();else AU.pause();VP.classList.add('show');return}
+  stopAudio(true);AI=i;AU=new Audio(aUrl(i));AU.playbackRate=spd;AU.preservesPitch=AU.webkitPreservesPitch=true;
+  var pk=a.p&&a.p.length?a.p:new Array(40).fill(.3);vpw.innerHTML='';
+  pk.forEach(function(v){var b=document.createElement('i');b.style.height=Math.round(12+v*88)+'%';vpw.appendChild(b)});
+  if(curPin)curPin.classList.remove('on');curPin=pin;if(pin)pin.classList.add('on');
+  AU.onplay=function(){VP.classList.add('pl');requestAnimationFrame(vpaint)};
+  AU.onpause=function(){VP.classList.remove('pl');vpaint()};
+  AU.onended=function(){VP.classList.remove('pl');AU.currentTime=0;vpaint()};
+  VP.classList.add('show');VP.setAttribute('aria-hidden','false');vpaint();AU.play().catch(function(){});
+}
+function stopAudio(keep){if(AU){AU.pause();AU.onplay=AU.onpause=AU.onended=null;AU=null}AI=-1;VP.classList.remove('pl');if(curPin){curPin.classList.remove('on');curPin=null}if(!keep){VP.classList.remove('show');VP.setAttribute('aria-hidden','true')}}
+$('vpp').onclick=function(){if(AU){if(AU.paused)AU.play();else AU.pause()}};
+$('vpx').onclick=function(){stopAudio()};
+$('vps').onclick=function(){spd=spd===1?1.5:1;this.textContent=spd===1?'1×':'1,5×';this.classList.toggle('on',spd!==1);if(AU)AU.playbackRate=spd};
+vpw.onclick=function(e){if(!AU)return;var r=vpw.getBoundingClientRect();AU.currentTime=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*(AU.duration||D.audio[AI].t||0);vpaint()};
+
 // ---------- Zoom ----------
 function setZoom(z,cx,cy){
   var r=stage.getBoundingClientRect(),bw=book.offsetWidth,bh=book.offsetHeight;
@@ -312,6 +375,8 @@ function up(e){
   if(!g.d||S.zoom>1){
     if(!g.moved&&performance.now()-g.t<350){
       var now=Date.now(),r=stage.getBoundingClientRect();
+      var hit=document.elementFromPoint(e.clientX,e.clientY),pin=hit&&hit.closest&&hit.closest('.vpin');
+      if(pin){lastTap=0;playAudio(+pin.dataset.a,pin);return}
       if(now-lastTap<300){lastTap=0;setZoom(S.zoom>1?1:2,e.clientX-r.left,e.clientY-r.top);return}
       lastTap=now;var x=(e.clientX-r.left)/r.width;
       setTimeout(function(){if(lastTap!==now||S.zoom>1)return;if(x>.75)go(1);else if(x<.25)go(-1);else{S.ui=!S.ui;document.body.classList.toggle('uioff',!S.ui)}},260);

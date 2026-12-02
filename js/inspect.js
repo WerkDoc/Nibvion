@@ -32,7 +32,7 @@ export function layerOf(a) {
 // eigene Objekte → Ebene
 export function objLayer(o) {
   if (o.type === 'image') return 'stamp';
-  if (['highlight', 'underline', 'strike', 'ink'].includes(o.type) || (o.type === 'text' && o.bg)) return 'comment';
+  if (['highlight', 'underline', 'strike', 'ink', 'voice'].includes(o.type) || (o.type === 'text' && o.bg)) return 'comment';
   return null;
 }
 
