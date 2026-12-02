@@ -23,6 +23,7 @@ import { recognize, morph, pathLen } from './shapes.js';
 import { createInspector, objLayer } from './inspect.js';
 import { createTouchLoupe } from './touchloupe.js';
 import { createBackPill } from './backpill.js';
+import { recordSheet, openPlayer, closePlayer, putVoice, sweepVoice, canRecord, PIN } from './voice.js';
 import { ERASER_SIZES, ERASER_NAMES, cutStroke, imgEraser, crumbs, erasePulse } from './eraser.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -42,6 +43,7 @@ const MODES = {
     { id: 'underline', label: 'Unterstreichen', icon: 'underline', kind: 'drag', hint: 'Über Text ziehen' },
     { id: 'strike', label: 'Durchstreichen', icon: 'strike', kind: 'drag', hint: 'Über Text ziehen' },
     { id: 'note', label: 'Notiz', icon: 'note', kind: 'place', hint: 'Tippe auf die Stelle für die Notiz' },
+    { id: 'voice', label: 'Sprachnotiz', icon: 'mic', kind: 'place', hint: 'Tippe auf die Stelle für den Sprachnotiz-Pin · Pin antippen zum Abspielen' },
     { id: 'select', label: 'Auswahl', icon: 'hand', kind: 'select' },
   ] },
   draw:    { label: 'Zeichnen', icon: 'draw', tools: [
@@ -129,6 +131,7 @@ async function loadDoc(docId) {
   const meta = await db.get('docs', docId);
   const file = await db.get('files', docId);
   if (!meta || !file) throw new Error('Datei nicht gefunden');
+  closePlayer();
   E.doc = meta; E.bytes = file.data; E.objects = meta.objects || [];
   crumb('Datei geladen');
   E.undo = []; E.redo = []; E.sel = null; E.dirtyThumb = false;
@@ -473,7 +476,9 @@ function tocSheet() {
 export async function closeEditorIfOpen() { if (E.open) await closeEditor(); }
 
 async function closeEditor() {
+  closePlayer();
   await saveNow();
+  if (E.doc) sweepVoice(E.doc.id, E.objects);
   E.ocrGen++; ocrQueue = []; releaseEditOcr(); lens?.close();
   if (E.dirtyThumb) await updateThumb();
   E.open = false;
@@ -918,6 +923,23 @@ function el(tag, attrs = {}, parent) {
   return n;
 }
 
+// Sprachnotiz-Pin: korallfarbener Kreis mit Mikrofon, sanfte Ringe + kleine Wellenform (CSS, prefers-reduced-motion beachtet)
+function drawVoicePin(o, g) {
+  const cx = o.x + o.w / 2, cy = o.y + o.h / 2, r = o.w / 2 - 1.5;
+  g.setAttribute('data-voice', o.id);
+  el('rect', { x: o.x - 3, y: o.y - 3, width: o.w + 6, height: o.h + 6, fill: 'transparent' }, g);
+  const fx = el('g', { class: 'vpin' }, g);
+  el('circle', { class: 'vpin-ring', cx, cy, r }, fx);
+  el('circle', { class: 'vpin-ring r2', cx, cy, r }, fx);
+  el('circle', { class: 'vpin-dot', cx, cy, r }, fx);
+  const k = r / 12;                                           // Mikrofon-Symbol (24er Raster) skaliert
+  const m = el('g', { class: 'vpin-mic', transform: `translate(${cx - 12 * k * 0.62} ${cy - 12 * k * 0.62}) scale(${k * 0.62})` }, fx);
+  el('rect', { x: 9, y: 3, width: 6, height: 11, rx: 3 }, m);
+  el('path', { d: 'M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6' }, m);
+  const w = el('g', { class: 'vpin-wave' }, fx);               // Wellenform rechts neben dem Pin
+  [0, 1, 2].forEach(n => el('rect', { class: 'wv w' + n, x: o.x + o.w + 2 + n * 3.4, y: cy - 4, width: 2, height: 8, rx: 1 }, w));
+}
+
 function drawObj(o, parent) {
   const g = el('g', { class: 'obj', 'data-id': o.id, 'data-layer': objLayer(o), transform: rotTf(o) }, parent);
   switch (o.type) {
@@ -939,6 +961,7 @@ function drawObj(o, parent) {
     }
     case 'image': el('image', { href: o.src, x: o.x, y: o.y, width: o.w, height: o.h, preserveAspectRatio: 'none', opacity: o.opacity ?? 1 }, g); break;
     case 'measure': drawMeasure(o, g); break;
+    case 'voice': drawVoicePin(o, g); break;
     case 'ink': {
       const d = inkPath(o.points, o.sharp);
       el('path', { d, fill: 'none', stroke: 'transparent', 'stroke-width': Math.max(o.width, 12 / scale()), 'stroke-linecap': 'round' }, g);
@@ -1001,8 +1024,8 @@ function renderLayer(i) {
     const b = bbox(s), pad = 4 / scale(), r = 9 / scale();
     const sg = el('g', { transform: rotTf(s) }, svg);
     el('rect', { class: 'selbox', x: b.x - pad, y: b.y - pad, width: b.w + 2 * pad, height: b.h + 2 * pad, rx: 3 / scale() }, sg);
-    const hg = el('g', { class: 'handle-g' + (canRotate(s) ? ' rot' : ''), 'data-handle': 1 }, sg);
-    el('circle', { class: 'handle', cx: b.x + b.w + pad, cy: b.y + b.h + pad, r, 'data-handle': 1 }, hg);
+    const hg = s.type === 'voice' ? sg : el('g', { class: 'handle-g' + (canRotate(s) ? ' rot' : ''), 'data-handle': 1 }, sg);
+    if (s.type !== 'voice') el('circle', { class: 'handle', cx: b.x + b.w + pad, cy: b.y + b.h + pad, r, 'data-handle': 1 }, hg);
     if (canRotate(s)) {
       // kleines Dreh-Symbol im Punkt
       const hx = b.x + b.w + pad, hy = b.y + b.h + pad, q = r * 0.5;
@@ -1032,6 +1055,11 @@ function onDown(e, i) {
     const cx = e.clientX, cy = e.clientY;
     G = { type: 'tap', page: i, pid: e.pointerId, sx: x, sy: y, moved: false, fn: () => insp.tapAt(i, x, y, cx, cy) };
     return;
+  }
+  const vp = e.target.closest?.('[data-voice]');
+  if (vp && (k === 'none' || E.tool === 'voice')) {   // Pin antippen → Mini-Player
+    const vo = byId(vp.dataset.voice);
+    if (vo) { G = { type: 'tap', page: i, pid: e.pointerId, sx: x, sy: y, moved: false, fn: () => playPin(vo) }; return; }
   }
   if (k === 'none') {
     if (E.mode !== 'view') return;
@@ -1939,7 +1967,8 @@ function placeSelMenu() {
   const acts = [];
   if (o.type === 'text') acts.push(['edit', 'Bearbeiten', 'rename']);
   if (o.type === 'text' && !o.cover && !o.bg) acts.push(['din', 'DIN-Lang', 'mail']);
-  if (o.type !== 'ink') acts.push(['dup', 'Duplizieren', 'copy']);
+  if (o.type === 'voice') acts.push(['play', 'Abspielen', 'play']);
+  if (o.type !== 'ink' && o.type !== 'voice') acts.push(['dup', 'Duplizieren', 'copy']);
   if (canRotate(o)) acts.push(['rot', o.rot ? 'Gerade' : 'Drehen', 'rotate']);
   if (['highlight', 'underline', 'strike', 'ink', 'whiteout'].includes(o.type)) acts.push(['color', 'Farbe', 'sliders']);
   acts.push(['del', 'Löschen', 'trash']);
@@ -1958,6 +1987,7 @@ function selAction(a) {
   const o = byId(E.sel); if (!o) return;
   if (a === 'del') { snapshot(); E.objects = E.objects.filter(x => x !== o); E.sel = null; hideSelMenu(); E.dirtyThumb = true; changed([o.page]); haptic(); }
   if (a === 'dup') { snapshot(); const c = JSON.parse(JSON.stringify(o)); c.id = uid(); delete c.srcKey; delete c.cover; if (c.pts) c.pts = c.pts.map(([x, y]) => [x + 12, y + 12]); else { c.x += 12; c.y += 12; } E.objects.push(c); select(c.id); changed([o.page]); }
+  if (a === 'play') { hideSelMenu(); playPin(o); return; }
   if (a === 'edit') openTextEditor(o, false);
   if (a === 'din') { dinAlign(o); placeSelMenu(); }
   if (a === 'rot') {
@@ -2012,6 +2042,7 @@ function dropStamp(o) {
 
 function placeAt(i, x, y) {
   const t = E.tool;
+  if (t === 'voice') return placeVoice(i, x, y);
   if (t === 'check' || t === 'cross') {
     snapshot();
     const s = makeSymbol(t, settings.get('textColor'));
@@ -2030,6 +2061,27 @@ function placeAt(i, x, y) {
   E.objects.push(o); E.dirtyThumb = true; select(o.id); changed([i]);
   if (t === 'date') return;
   openTextEditor(o, true);
+}
+
+// ======================= Sprachnotiz-Pins =======================
+async function placeVoice(i, x, y) {
+  if (!canRecord()) return toast('Aufnahme wird auf diesem Gerät nicht unterstützt', true);
+  const doc = E.doc;
+  const r = await recordSheet(); if (!r || !E.open || E.doc !== doc) return;
+  const o = { id: uid(), type: 'voice', page: i, x: x - PIN / 2, y: y - PIN / 2, w: PIN, h: PIN, dur: +r.dur.toFixed(1), peaks: r.peaks, mime: r.mime };
+  try { await putVoice(doc.id, o.id, r); } catch (e) { console.error(e); return toast('Sprachnotiz konnte nicht gespeichert werden', true); }
+  snapshot(); E.objects.push(o); changed([i]); haptic();
+  const g = E.pages[i]?.svg.querySelector(`[data-id="${o.id}"]`);
+  if (g && !noMotion()) g.classList.add('vpin-pop');
+  hint('Sprachnotiz-Pin gesetzt – antippen zum Abspielen');
+}
+function playPin(o) {
+  hideSelMenu();
+  openPlayer(o, $('editor'), {
+    docId: E.doc.id,
+    onFlip: () => { scheduleSave(); },
+    onDelete: () => { snapshot(); E.objects = E.objects.filter(x => x !== o); if (E.sel === o.id) { E.sel = null; hideSelMenu(); } changed([o.page]); haptic(); toast('Sprachnotiz gelöscht'); },
+  });
 }
 
 async function replaceText(i, key) {
@@ -2459,8 +2511,9 @@ async function bakeMeasures() {
 // ======================= Mehr-Menü / Export =======================
 async function exportBytes() {
   await saveNow();
-  if (!E.objects.length) return new Uint8Array(E.bytes);
-  return flatten(E.bytes, E.objects, E.infos);
+  const objs = E.objects.filter(o => o.type !== 'voice');       // Sprachnotizen sind kein PDF-Inhalt
+  if (!objs.length) return new Uint8Array(E.bytes);
+  return flatten(E.bytes, objs, E.infos);
 }
 const pdfName = () => /\.pdf$/i.test(E.doc.name) ? E.doc.name : E.doc.name + '.pdf';
 
@@ -2480,12 +2533,13 @@ export function downloadBytes(bytes, name, type = 'application/pdf') {
 }
 
 async function bake(msg = 'Änderungen werden eingebrannt …') {
-  if (!E.objects.length) return;
+  const pins = E.objects.filter(o => o.type === 'voice'), objs = E.objects.filter(o => o.type !== 'voice');
+  if (!objs.length) return;
   busy(true, msg);
   try {
-    const out = await flatten(E.bytes, E.objects, E.infos);
+    const out = await flatten(E.bytes, objs, E.infos);
     E.bytes = out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
-    E.objects = []; E.undo = []; E.redo = []; E.sel = null; hideSelMenu();
+    E.objects = pins; E.undo = []; E.redo = []; E.sel = null; hideSelMenu();
     await db.put('files', { id: E.doc.id, data: E.bytes });
     E.doc.size = E.bytes.byteLength; await saveNow();
     await loadDocument(); setMode(E.mode, true); await updateThumb(); E.dirtyThumb = false;
