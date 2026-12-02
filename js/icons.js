@@ -3,6 +3,8 @@ const P = {
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   folderPlus: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10.5v5M9.5 13h5"/>',
   flick: '<rect x="10" y="3" width="10" height="13" rx="2" transform="rotate(14 15 9.5)"/><path d="M2.5 19.5h7M4.5 15.5h4.5M2 11.5h5.5"/>',
+  arWall: '<path d="M3 4h18v13H3z"/><rect x="8" y="7" width="8" height="7" rx=".6"/><path d="M3 21h18M12 17v4"/>',
+  inkScan: '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M7 13c1.5-3 2.5 2 4 0s2.5-3 4-1"/>',
   folderMove: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 13h6M12.5 10.5 15 13l-2.5 2.5"/>',
   idCard: '<rect x="2.5" y="5" width="19" height="14" rx="2"/><circle cx="8.5" cy="11" r="2"/><path d="M5.5 16a3 3 0 0 1 6 0M14 10h4.5M14 13.5h3"/>',
   idFolder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><rect x="7" y="10" width="10" height="6" rx="1"/><path d="M9.5 12.5h2M13.5 12.5h1.5M9.5 14h5"/>',

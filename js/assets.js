@@ -21,7 +21,7 @@ export function signatureSheet(onPick) {
       const grid = el.querySelector('[data-grid]');
       const render = async () => {
         const items = await list('sig');
-        grid.innerHTML = `<button class="asset add" data-new>${icon('plus')}Neue Unterschrift</button>` +
+        grid.innerHTML = `<button class="asset add" data-new>${icon('plus')}Neue Unterschrift</button><button class="asset add" data-scan>${icon('inkScan')}Vom Papier abfotografieren</button>` +
           items.map(a => `<button class="asset" data-id="${a.id}"><img src="${a.src}" alt=""><span class="del" data-del="${a.id}">${icon('x')}</span></button>`).join('');
         grid.querySelector('[data-new]').onclick = async () => {
           const r = await signaturePad();
@@ -30,6 +30,14 @@ export function signatureSheet(onPick) {
           await db.put('assets', a);
           haptic();
           if (onPick) { api.close(); onPick(a); } else render();
+        };
+        grid.querySelector('[data-scan]').onclick = async () => {
+          const { extractInk } = await import('./inkextract.js');
+          const r = await extractInk({ title: 'Unterschrift vom Papier', place: !!onPick });
+          if (!r) return;
+          const a = { id: uid(), kind: 'sig', src: r.src, w: r.w, h: r.h, created: Date.now(), ink: true };
+          await db.put('assets', a); haptic(); toast('Unterschrift gespeichert');
+          if (onPick && r.place) { api.close(); onPick(a); } else render();
         };
         grid.querySelectorAll('[data-id]').forEach(b => b.onclick = async e => {
           const del = e.target.closest('[data-del]');
@@ -73,6 +81,7 @@ export function stampSheet(onPick) {
         const items = await list('stamp');
         mine.innerHTML = `<button class="asset add" data-new>${icon('plus')}Text-Stempel</button>
           <button class="asset add" data-img>${icon('upload')}Stempelbild</button>
+          <button class="asset add" data-scan>${icon('inkScan')}Vom Papier abfotografieren</button>
           <button class="asset add" data-qr>${icon('qr')}QR-Code</button>` +
           items.map(a => `<button class="asset" data-id="${a.id}"><img src="${a.src}" alt=""><span class="del" data-del="${a.id}">${icon('x')}</span></button>`).join('');
         mine.querySelector('[data-new]').onclick = () => customStamp(async st => {
@@ -84,6 +93,14 @@ export function stampSheet(onPick) {
           const im = await normalizeImage(f, 1200);
           const a = { id: uid(), kind: 'stamp', src: im.url, w: im.w, h: im.h, created: Date.now(), image: true };
           await db.put('assets', a); render(); toast('Stempelbild gespeichert');
+        };
+        mine.querySelector('[data-scan]').onclick = async () => {
+          const { extractInk } = await import('./inkextract.js');
+          const r = await extractInk({ title: 'Stempel vom Papier', place: !!onPick });
+          if (!r) return;
+          const a = { id: uid(), kind: 'stamp', src: r.src, w: r.w, h: r.h, created: Date.now(), image: true, ink: true };
+          await db.put('assets', a); haptic(); toast('Transparenter Stempel gespeichert');
+          if (onPick && r.place) { api.close(); onPick(a); } else render();
         };
         mine.querySelector('[data-qr]').onclick = () => qrSheet({
           onInsert: onPick ? st => { api.close(); onPick(st); } : null,
