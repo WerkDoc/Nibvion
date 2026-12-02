@@ -190,6 +190,24 @@ export async function recognizeCanvases(canvases, { onProgress } = {}) {
 }
 
 /**
+ * Ein Erkennungs-Worker für viele Bilder nacheinander (Stapel, z. B. Rechnungs-Radar).
+ * read(canvas) → Text zeilenweise (Spalten bleiben durch Leerzeichen getrennt). close() gibt den Speicher frei.
+ * onProgress(anteil 0..1) für das gerade gelesene Bild.
+ */
+export async function ocrReader({ onProgress } = {}) {
+  let worker = await makeWorker(m => { if (m.status === 'recognizing text') onProgress?.(m.progress); });
+  return {
+    async read(canvas) {
+      if (!worker) throw new Error('Texterkennung beendet');
+      await tick();
+      const { data } = await worker.recognize(canvas, {}, { text: true });
+      return (data.text || '').replace(/[ \t]+$/gm, '');
+    },
+    close() { const w = worker; worker = null; try { w?.terminate(); } catch {} },
+  };
+}
+
+/**
  * Wörter mit Position (für Ausweise: Text antippen, Felder ausfüllen).
  * Je Bild: { words: [{ t, b: [x0, y0, x1, y1] normiert }], lines: [Text …], mrz: [Zeilen] }
  * 1. Durchgang: ganzes Bild (Graustufen, Kontrast gespreizt) – nur sichere Wörter, kein Guilloche-Rauschen

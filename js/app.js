@@ -36,7 +36,7 @@ import { saveCard } from './savecard.js';
 import { lockSvg, vaultLock } from './vaultlock.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.93.0';
+export const VERSION = '1.94.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -380,6 +380,7 @@ async function chooseDoc(mode, title = 'Datei wählen') {
 const TOOL_GROUPS = [
   { title: 'Automatisieren', items: [
     { id: 'workflows', label: '1-Tap-Workflows', sub: 'Eigene Abläufe: z. B. Leere Seiten weg → A4 → Seitenzahlen → Komprimieren', icon: 'flash', c: 'c-orange' },
+    { id: 'radar', label: 'Rechnungs-Radar (Excel/CSV)', sub: 'Viele Rechnungen & Belege auf einmal auslesen – Datum, Firma, Netto, MwSt., Brutto als Excel oder CSV', icon: 'radar', c: 'c-green' },
     { id: 'invoices', label: 'Rechnungen nach Monat', sub: 'PDFs, Belegfotos oder ganze ZIP-Archive – landen automatisch im richtigen Monatsordner', icon: 'calendar', c: 'c-green' },
   ] },
   { title: 'Bearbeiten', items: [
@@ -439,7 +440,7 @@ const TOOL_GROUPS = [
 
 // Kurze Namen für die Kacheln (lange Namen + Beschreibung stehen weiter in TOOL_GROUPS)
 const TOOL_SHORT = {
-  workflows: 'Workflows', edit: 'PDF bearbeiten', comment: 'Kommen­tieren', draw: 'Zeichnen', sign: 'Unter­schreiben', form: 'Formular', measure: 'Messen', crop: 'Zuschneiden',
+  workflows: 'Workflows', radar: 'Rechnungs-Radar', edit: 'PDF bearbeiten', comment: 'Kommen­tieren', draw: 'Zeichnen', sign: 'Unter­schreiben', form: 'Formular', measure: 'Messen', crop: 'Zuschneiden',
   spreads: 'Doppel­seiten teilen', poster: 'Poster-Druck', links: 'Links', blankpages: 'Leere Seiten weg',
   merge: 'Zusammen­fügen', split: 'Aufteilen', compare: 'Vergleichen', blank: 'Leeres PDF', fold3d: '3D-Falten', flipbook: '3D-Flipbook',
   gif: 'PDF → GIF', pdf2excel: 'PDF → Excel', ocr: 'Text erkennen', protect: 'Passwort', sigs: 'Unter­schriften', stamps: 'Stempel',
@@ -454,7 +455,7 @@ const toolFavs = () => { const f = settings.get('toolFavs'); return Array.isArra
 // ----- Suche & Kategorien (wie Acrobat) -----
 // Zusätzliche Suchwörter je Werkzeug (Umgangssprache, englische Begriffe, Dateiendungen)
 const TOOL_KEYS = {
-  workflows: 'automatisch ablauf schnell 1-tap aktion', invoices: 'zip archiv entpacken rechnung rechnungen monat monate sortieren ablegen ordner ebay amazon händler ersatzteile beleg belege buchhaltung finanzamt steuer datum', edit: 'ändern korrigieren text tippen schreiben abdecken',
+  workflows: 'automatisch ablauf schnell 1-tap aktion', radar: 'rechnung rechnungen beleg belege quittung auswerten auslesen stapel excel xlsx csv tabelle liste buchhaltung steuerberater datev lexoffice finanzamt steuer mwst ust umsatzsteuer netto brutto betrag summe ausgaben radar', invoices: 'zip archiv entpacken rechnung rechnungen monat monate sortieren ablegen ordner ebay amazon händler ersatzteile beleg belege buchhaltung finanzamt steuer datum', edit: 'ändern korrigieren text tippen schreiben abdecken',
   comment: 'markieren textmarker notiz anmerkung kommentar highlight', draw: 'stift malen skizze freihand',
   sign: 'unterschrift signatur unterzeichnen stempel datum haken ausfüllen', form: 'formular felder ausfüllen antrag',
   pages: 'seiten drehen sortieren löschen reihenfolge verschieben', lightbox: 'leuchttisch lightbox auslegen tisch vergleichen sortieren sammeln mehrere pdfs fotograf', measure: 'messen maßstab plan fläche länge umfang meter',
@@ -608,6 +609,7 @@ function runTool(id) {
   if (id.startsWith('wf:')) return import('./workflows.js').then(m => { const w = m.listWorkflows().find(x => x.id === id.slice(3)); w ? m.runWorkflow(w) : (toast('Workflow nicht gefunden'), renderQuick()); });
   switch (id) {
     case 'invoices': return invoicesTool();
+    case 'radar': return radarTool();
     case 'workflows': return import('./workflows.js').then(m => m.workflowsSheet()).catch(e => { console.error(e); toast('Funktion konnte nicht geladen werden', true); });
     case 'edit': case 'comment': case 'draw': case 'sign': return chooseDoc(id);
     case 'pages': return chooseDoc('pages', 'Seiten verwalten');
@@ -1224,6 +1226,31 @@ async function invoicesTool(opts = {}) {
   } catch (e) { console.error(e); busy(false); toast('Das hat nicht geklappt', true); }
 }
 
+// ----- Rechnungs-Radar: viele Belege auslesen → Excel/CSV -----
+async function radarTool(docs = null) {
+  try {
+    const { radarTool: open } = await import('./radar.js');
+    await open({ docs, ctx: { docBytes, allDocs, renderRecents, importPicked: radarImport } });
+  } catch (e) { console.error(e); busy(false); toast('Funktion konnte nicht geladen werden', true); }
+}
+async function radarImport() {
+  const picked = await pickFiles('file-docs');
+  if (!picked.length) return [];
+  dupState = newDupState();
+  let files;
+  try { files = (await expandPicked(picked)).files; }
+  catch (e) { console.warn(e); busy(false); toast(e?.message?.includes('iOS') ? e.message : 'ZIP konnte nicht gelesen werden', true); return []; }
+  const out = [];
+  for (let k = 0; k < files.length; k++) {
+    busy(true, `Beleg ${k + 1} von ${files.length} wird importiert …`, { progress: k / files.length });
+    try { const id = await importAny(files[k]); const d = id && await db.get('docs', id); if (d) out.push(d); } catch (e) { console.warn(e); }
+  }
+  busy(false);
+  await renderRecents();
+  if (!out.length) toast('Keine neuen Belege importiert', true);
+  return out;
+}
+
 // ----- 3D-Flipbook / Animiertes GIF (werden erst bei Bedarf geladen) -----
 async function flipbookDoc(d) {
   try { (await import('./flipbook.js')).flipbookSheet(d); } catch (e) { console.error(e); toast('Funktion konnte nicht geladen werden', true); }
@@ -1732,7 +1759,7 @@ async function init() {
   });
   initDock({ openDoc, allDocs });
   initUnitFx();
-  initFiles({ openDoc, docMenu, docBytes, storeResult, onLock: () => hideDocs(isHidden), renderRecents, merge: ids => mergeFlow(ids, { onDone: () => { endSel(); renderRecents(); } }), importDocs: () => importPdfs(), importImages: () => runTool('imgscan'), scan: () => runTool('scan'), captureId: (f, c) => idCapture(f, c), invoices: invoicesTool });
+  initFiles({ openDoc, docMenu, docBytes, storeResult, onLock: () => hideDocs(isHidden), renderRecents, merge: ids => mergeFlow(ids, { onDone: () => { endSel(); renderRecents(); } }), importDocs: () => importPdfs(), importImages: () => runTool('imgscan'), scan: () => runTool('scan'), captureId: (f, c) => idCapture(f, c), invoices: invoicesTool, radar: docs => radarTool(docs) });
   document.querySelectorAll('.tab').forEach(t => t.onclick = () => switchTab(t.dataset.tab));
   // Pull-to-Scan: ganz oben in „Dateien“ nach unten ziehen → Scanner (im offenen Ordner mit diesem Ziel)
   initPullScan({
