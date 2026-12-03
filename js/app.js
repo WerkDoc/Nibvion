@@ -37,7 +37,7 @@ import { saveCard } from './savecard.js';
 import { lockSvg, vaultLock } from './vaultlock.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.100.0';
+export const VERSION = '1.101.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -1766,6 +1766,8 @@ async function init() {
   import('./clipwatch.js').then(m => m.initClipWatch({ openDoc })).catch(e => console.warn(e));
   initUnitFx();
   initViewerKit();
+  // Zeitreise: Versionen gelöschter Dokumente später im Hintergrund aufräumen
+  setTimeout(() => import('./versions.js').then(m => m.sweep()).catch(e => console.warn(e)), 9000);
   initFiles({ openDoc, docMenu, docBytes, storeResult, onLock: () => hideDocs(isHidden), renderRecents, merge: ids => mergeFlow(ids, { onDone: () => { endSel(); renderRecents(); } }), importDocs: () => importPdfs(), importImages: () => runTool('imgscan'), scan: () => runTool('scan'), captureId: (f, c) => idCapture(f, c), invoices: invoicesTool, radar: docs => radarTool(docs) });
   document.querySelectorAll('.tab').forEach(t => t.onclick = () => switchTab(t.dataset.tab));
   // Pull-to-Scan: ganz oben in „Dateien“ nach unten ziehen → Scanner (im offenen Ordner mit diesem Ziel)
