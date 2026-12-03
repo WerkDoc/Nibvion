@@ -37,7 +37,7 @@ import { saveCard } from './savecard.js';
 import { lockSvg, vaultLock } from './vaultlock.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.105.0';
+export const VERSION = '1.106.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -386,6 +386,7 @@ const TOOL_GROUPS = [
     { id: 'radar', label: 'Rechnungs-Radar (Excel/CSV)', sub: 'Viele Rechnungen & Belege auf einmal auslesen – Datum, Firma, Netto, MwSt., Brutto als Excel oder CSV', icon: 'radar', c: 'c-green' },
     { id: 'taxzip', label: 'Steuerberater-Paket (ZIP)', sub: 'Ordner mit Belegen auslesen, sauber nummerieren – Deckblatt mit Summen, CSV für Excel/DATEV und alle PDFs in einem ZIP', icon: 'archive', c: 'c-green' },
     { id: 'dupefinder', label: 'Beleg-Dubletten-Finder', sub: 'Doppelte Rechnungen & Belege finden – gleiche Datei, Rechnungsnummer, Betrag & Datum – Kopie mit einem Tipp entfernen', icon: 'copy', c: 'c-orange' },
+    { id: 'mappe', label: 'Bewerbungs- & Unterlagen-Mappe', sub: 'Deckblatt, Lebenslauf, Zeugnisse & Zertifikate zu einer A4-Mappe – mit klickbarem Inhaltsverzeichnis', icon: 'toc', c: 'c-orange' },
     { id: 'invoices', label: 'Rechnungen nach Monat', sub: 'PDFs, Belegfotos oder ganze ZIP-Archive – landen automatisch im richtigen Monatsordner', icon: 'calendar', c: 'c-green' },
   ] },
   { title: 'Bearbeiten', items: [
@@ -447,7 +448,7 @@ const TOOL_GROUPS = [
 
 // Kurze Namen für die Kacheln (lange Namen + Beschreibung stehen weiter in TOOL_GROUPS)
 const TOOL_SHORT = {
-  workflows: 'Workflows', dupefinder: 'Dubletten-Finder', radar: 'Rechnungs-Radar', taxzip: 'Steuer­berater-Paket', thermo: 'Bon restaurieren', edit: 'PDF bearbeiten', comment: 'Kommen­tieren', draw: 'Zeichnen', sign: 'Unter­schreiben', form: 'Formular', measure: 'Messen', crop: 'Zuschneiden',
+  workflows: 'Workflows', mappe: 'Bewerbungs­mappe', dupefinder: 'Dubletten-Finder', radar: 'Rechnungs-Radar', taxzip: 'Steuer­berater-Paket', thermo: 'Bon restaurieren', edit: 'PDF bearbeiten', comment: 'Kommen­tieren', draw: 'Zeichnen', sign: 'Unter­schreiben', form: 'Formular', measure: 'Messen', crop: 'Zuschneiden',
   spreads: 'Doppel­seiten teilen', poster: 'Poster-Druck', links: 'Links', blankpages: 'Leere Seiten weg',
   merge: 'Zusammen­fügen', extract: 'Seiten extrahieren', split: 'Aufteilen', compare: 'Vergleichen', blank: 'Leeres PDF', fold3d: '3D-Falten', flipbook: '3D-Flipbook',
   gif: 'PDF → GIF', pdf2excel: 'PDF → Excel', ocr: 'Text erkennen', protect: 'Passwort', sigs: 'Unter­schriften', stamps: 'Stempel',
@@ -463,6 +464,7 @@ const toolFavs = () => { const f = settings.get('toolFavs'); return Array.isArra
 // Zusätzliche Suchwörter je Werkzeug (Umgangssprache, englische Begriffe, Dateiendungen)
 const TOOL_KEYS = {
   taxzip: 'steuerberater steuer datev zip paket belege buchhaltung finanzamt deckblatt summen csv excel nummerieren buchhalter jahresabschluss ust mwst', thermo: 'kassenbon bon thermo thermodruck quittung beleg knitter zerknittert vergilbt verblasst blass restaurieren entknittern lesbar schwarz weiß kontrast schärfen',
+  mappe: 'bewerbung bewerbungsmappe mappe unterlagen deckblatt anschreiben lebenslauf cv zeugnis zeugnisse zertifikat zertifikate inhaltsverzeichnis inhalt a4 zusammenfügen job stelle portfolio',
   dupefinder: 'dublette dubletten doppelt doppelte duplikat duplikate kopie kopien gleich beleg belege rechnung rechnungen aufräumen bereinigen mehrfach', workflows: 'automatisch ablauf schnell 1-tap aktion', radar: 'rechnung rechnungen beleg belege quittung auswerten auslesen stapel excel xlsx csv tabelle liste buchhaltung steuerberater datev lexoffice finanzamt steuer mwst ust umsatzsteuer netto brutto betrag summe ausgaben radar', invoices: 'zip archiv entpacken rechnung rechnungen monat monate sortieren ablegen ordner ebay amazon händler ersatzteile beleg belege buchhaltung finanzamt steuer datum', edit: 'ändern korrigieren text tippen schreiben abdecken',
   comment: 'markieren textmarker notiz anmerkung kommentar highlight', draw: 'stift malen skizze freihand',
   sign: 'unterschrift signatur unterzeichnen stempel datum haken ausfüllen', form: 'formular felder ausfüllen antrag',
@@ -620,6 +622,7 @@ function runTool(id) {
     case 'invoices': return invoicesTool();
     case 'radar': return radarTool();
     case 'dupefinder': return dupeFinderTool();
+    case 'mappe': return mappeTool();
     case 'taxzip': return import('./steuer.js').then(m => m.taxFolderPicker({ docBytes })).catch(e => { console.error(e); toast('Funktion konnte nicht geladen werden', true); });
     case 'thermo': return docPicker('Thermobon restaurieren', 'Knitter-Schatten und Vergilbung werden herausgerechnet, blasser Thermodruck wird gestochen scharf schwarz-weiß. Mit Vorher/Nachher-Vorschau.', thermoDoc);
     case 'workflows': return import('./workflows.js').then(m => m.workflowsSheet()).catch(e => { console.error(e); toast('Funktion konnte nicht geladen werden', true); });
@@ -1266,6 +1269,19 @@ async function dupeFinderTool(docs = null) {
   try {
     const { dupeFinderTool: open } = await import('./dupefinder.js');
     await open({ docs, ctx: { allDocs, renderRecents } });
+  } catch (e) { console.error(e); busy(false); toast('Funktion konnte nicht geladen werden', true); }
+}
+// ----- Bewerbungs- & Unterlagen-Mappe: mehrere PDFs → A4-Mappe mit Inhaltsverzeichnis -----
+async function importPdfIds() {
+  const files = await pickFiles('file-pdf'); if (!files.length) return [];
+  busy(true, 'Import …'); const ids = [];
+  for (const f of files) { try { const id = await importFile(f); if (id) ids.push(id); } catch (e) { console.warn(e); } busy(true, 'Import …'); }
+  busy(false); renderRecents(); return ids;
+}
+async function mappeTool() {
+  try {
+    const { mappeTool: open } = await import('./mappe.js');
+    await open({ ctx: { allDocs, docBytes, saveNewDoc, openDoc, importPdfs: importPdfIds } });
   } catch (e) { console.error(e); busy(false); toast('Funktion konnte nicht geladen werden', true); }
 }
 // Kurzinfo für die Einstellungen (Profil nur als „x Angaben“ – nie die Werte selbst)
