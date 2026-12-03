@@ -3564,3 +3564,22 @@ svg.layer .vpin-pop .vpin { transform-box: fill-box; transform-origin: center; a
 .th-prog { margin-top: 12px; }
 .th-prog[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { .tx-it, .tx-contents li { animation: none; } }
+
+/* ---------- Kopfzeile & untere Leiste im Editor: auf schmalen iPhones nichts abschneiden ---------- */
+.ed-top .mode-pill { flex: 0 1 auto; min-width: 0; max-width: none; }
+.ed-top .mode-pill .ico { flex: none; }
+.ed-bottom { gap: 8px; align-items: center; justify-content: center; }
+.ed-bl { flex: 0 1 auto; min-width: 0; }
+.ed-bottom .page-chip, .ed-bottom .zoom-chip, .ed-bottom .toc-chip { flex: none; white-space: nowrap; }
+@media (max-width: 520px) {
+  .ed-top { padding-left: 12px; padding-right: 12px; gap: 8px; }
+  .ed-top .mode-pill { padding: 10px 14px; font-size: 15.5px; }
+  .ed-bottom { padding: 0 10px; gap: 6px; }
+  .ed-bl { gap: 6px; }
+  .ed-bl .toc-chip span { display: none; }
+  .ed-bl .toc-chip { padding: 9px 11px; }
+  .ed-bottom .page-chip { padding: 10px 12px 10px 10px; gap: 6px; }
+  .ed-bottom .zoom-chip button { width: 32px; }
+  .ed-bottom .zoom-chip span { min-width: 40px; }
+}
+@media (max-width: 359px) { .ed-bottom .pc-ring { display: none; } }
