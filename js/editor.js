@@ -25,6 +25,7 @@ import { createTouchLoupe } from './touchloupe.js';
 import { createBackPill } from './backpill.js';
 import { recordSheet, openPlayer, closePlayer, putVoice, sweepVoice, canRecord, PIN } from './voice.js';
 import { ERASER_SIZES, ERASER_NAMES, cutStroke, imgEraser, crumbs, erasePulse } from './eraser.js';
+import * as Ver from './versions.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const $ = id => document.getElementById(id);
@@ -136,6 +137,7 @@ async function loadDoc(docId) {
   E.doc = meta; E.bytes = file.data; E.objects = meta.objects || [];
   crumb('Datei geladen');
   E.undo = []; E.redo = []; E.sel = null; E.dirtyThumb = false;
+  E.hb = { bytes: E.bytes, objs: JSON.stringify(E.objects) }; E.hArmed = false;   // Zeitreise: Stand beim Öffnen
 }
 
 // Nach dem Öffnen: „Zuletzt geöffnet“, Lesezeichen anbieten, Ring & Band aktualisieren
@@ -172,7 +174,7 @@ function tabSync() {
 }
 // Aufräumen, bevor ein anderes PDF in den Editor kommt (wie beim Schließen, aber ohne Editor zu)
 async function leaveDoc() {
-  await saveNow();
+  await saveNow(); verCheckpoint();
   E.ocrGen++; ocrQueue = []; releaseEditOcr(); lens?.close(); import('./docsearch.js').then(m => m.closeDocSearch()).catch(() => {});
   if (E.dirtyThumb) await updateThumb();
   toggleScrubber(false);
@@ -425,7 +427,7 @@ function smartOutline() {
     getBytes: () => E.bytes,
     save: async out => {
       E.bytes = out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
-      await db.put('files', { id: E.doc.id, data: E.bytes });
+      await commitBytes('Lesezeichen gespeichert');
       E.doc.size = E.bytes.byteLength; await saveNow();
       await loadDocument(); setMode(E.mode, true);
     },
@@ -495,7 +497,7 @@ export async function closeEditorIfOpen() { if (E.open) await closeEditor(); }
 
 async function closeEditor() {
   closePlayer();
-  await saveNow();
+  await saveNow(); verCheckpoint();
   if (E.doc) sweepVoice(E.doc.id, E.objects);
   E.ocrGen++; ocrQueue = []; releaseEditOcr(); lens?.close();
   if (E.dirtyThumb) await updateThumb();
@@ -515,6 +517,8 @@ async function updateThumb() {
 
 // ======================= Speichern / Undo =======================
 function scheduleSave() {
+  // Zeitreise: vor der ersten Änderung seit dem letzten Zwischenstand den bisherigen Stand sichern
+  if (!E.hArmed && E.doc && E.hb) { E.hArmed = true; Ver.save(E.doc.id, E.hb.bytes, E.hb.objs); }
   clearTimeout(E.saveTimer);
   E.saveTimer = setTimeout(saveNow, 500);
 }
@@ -523,6 +527,25 @@ async function saveNow() {
   if (!E.doc) return;
   E.doc.objects = E.objects; E.doc.updated = Date.now();
   await db.put('docs', E.doc);
+}
+// Zeitreise: aktuellen Stand als Version sichern (beim Verlassen, im Hintergrund, vor der Zeitreise)
+function verCheckpoint() {
+  if (!E.doc || !E.hArmed || !E.bytes) return Promise.resolve();
+  const objs = JSON.stringify(E.objects);
+  E.hb = { bytes: E.bytes, objs }; E.hArmed = false;
+  return Ver.save(E.doc.id, E.bytes, objs);
+}
+// PDF-Bytes endgültig speichern – vorher den alten Stand, danach den neuen als Version sichern
+async function commitBytes(label) {
+  const id = E.doc.id;
+  try {
+    const [f, d] = await Promise.all([db.get('files', id), db.get('docs', id)]);
+    if (f?.data) Ver.save(id, f.data, d?.objects || []);
+  } catch (e) { console.warn(e); }
+  await db.put('files', { id, data: E.bytes });
+  const objs = JSON.stringify(E.objects);
+  Ver.save(id, E.bytes, objs, label);
+  E.hb = { bytes: E.bytes, objs }; E.hArmed = false;
 }
 function snapshot() {
   E.undo.push(JSON.stringify(E.objects));
@@ -554,7 +577,7 @@ async function swapBytes(st, msg) {
   try {
     const pos = here();
     E.bytes = st.bytes; E.objects = JSON.parse(st.objects); E.sel = null; hideSelMenu();
-    await db.put('files', { id: E.doc.id, data: E.bytes });
+    await commitBytes(msg);
     E.doc.size = E.bytes.byteLength; await saveNow();
     const u = E.undo, r = E.redo;
     await loadDocument(); setMode(E.mode, true); E.undo = u; E.redo = r; updUndoBtns();
@@ -1929,7 +1952,7 @@ async function tselAction(a) {
       const boxes = rects.map(r => ({ page: i, x: (r.x - pad) / w, y: (r.y - pad) / h, w: (r.w + 2 * pad) / w, h: (r.h + 2 * pad) / h }));
       const out = await applyRedactions(new Uint8Array(E.bytes), boxes);
       E.bytes = out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
-      await db.put('files', { id: E.doc.id, data: E.bytes });
+      await commitBytes('Text geschwärzt');
       E.doc.size = E.bytes.byteLength; await saveNow();
       const top = $('ed-scroll').scrollTop;
       await loadDocument(); setMode(E.mode, true); $('ed-scroll').scrollTop = top;
@@ -2610,7 +2633,7 @@ async function bakeMeasures() {
     const before = { bytes: E.bytes, objects: JSON.stringify(E.objects) };
     E.bytes = out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
     E.objects = E.objects.filter(o => o.type !== 'measure'); E.sel = null; hideSelMenu();
-    await db.put('files', { id: E.doc.id, data: E.bytes });
+    await commitBytes('Maße eingebrannt');
     E.doc.size = E.bytes.byteLength; await saveNow();
     const u = E.undo;
     await loadDocument(); setMode(E.mode, true);
@@ -2654,10 +2677,47 @@ async function bake(msg = 'Änderungen werden eingebrannt …') {
     const out = await flatten(E.bytes, objs, E.infos);
     E.bytes = out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
     E.objects = pins; E.undo = []; E.redo = []; E.sel = null; hideSelMenu();
-    await db.put('files', { id: E.doc.id, data: E.bytes });
+    await commitBytes('Fertiggestellt');
     E.doc.size = E.bytes.byteLength; await saveNow();
     await loadDocument(); setMode(E.mode, true); await updateThumb(); E.dirtyThumb = false;
   } finally { busy(false); }
+}
+
+// ======================= Zeitreise (Versionsverlauf) =======================
+function timeTravel() {
+  E.sel = null; hideSelMenu(); clearTsel(true);
+  import('./timetravel.js').then(m => m.openTimeTravel({
+    doc: () => E.doc,
+    current: currentPage,
+    pageEl: i => E.pages[i]?.el,
+    host: () => $('editor'),
+    scrollEl: () => $('ed-scroll'),
+    lowMem,
+    // Aktuellen Stand sichern → er ist immer die neueste Version („Jetzt“)
+    checkpoint: async () => { await saveNow(); E.hArmed = true; await verCheckpoint(); },
+    restore: restoreVersion,
+  })).catch(e => { console.error(e); toast('Funktion konnte nicht geladen werden', true); });
+}
+async function restoreVersion(v, bytes) {
+  if (!E.open || !E.doc || v.doc !== E.doc.id) return;
+  busy(true, 'Version wird wiederhergestellt …');
+  try {
+    await saveNow(); E.hArmed = true; await verCheckpoint();       // aktueller Stand bleibt im Verlauf
+    const pos = here(), id = E.doc.id;
+    E.bytes = bytes; E.objects = JSON.parse(v.objs || '[]');
+    E.undo = []; E.redo = []; E.sel = null; hideSelMenu();
+    await db.put('files', { id, data: E.bytes });
+    E.doc.size = E.bytes.byteLength; await saveNow();
+    await loadDocument(); setMode(E.mode, true); updUndoBtns();
+    if (E.doc.pages !== E.infos.length) { E.doc.pages = E.infos.length; await saveNow(); }
+    restorePos(pos);
+    const objs = JSON.stringify(E.objects);
+    await Ver.save(id, E.bytes, objs, 'Wiederhergestellt: ' + (v.label || 'Version'));
+    E.hb = { bytes: E.bytes, objs }; E.hArmed = false;
+    await updateThumb(); E.dirtyThumb = false;
+    haptic(); toast('Version wiederhergestellt – der vorherige Stand bleibt im Verlauf');
+  } catch (e) { console.error(e); toast('Wiederherstellen hat nicht geklappt', true); }
+  finally { busy(false); }
 }
 
 function moreSheet() {
@@ -2672,6 +2732,7 @@ function moreSheet() {
         <button data-a="toc"><span class="qt-ic c-orange">${icon('toc')}</span>Inhalt</button>
       </div>
       <div class="menu" style="margin-bottom:12px">
+        <button class="row" data-a="timetravel"><span class="row-ic c-orange">${icon('history')}</span><span class="row-main"><span class="row-title">Zeitreise / Verlauf</span><span class="row-sub">Filmstreifen mit allen Zwischenständen · ziehen zum Überblenden</span></span>${icon('chevronRight')}</button>
         <div class="row"><span class="row-ic c-teal">${icon('info')}</span><span class="row-main"><span class="row-title">Element-Details & Filter</span><span class="row-sub">Antippen zeigt Schrift, Bild-DPI, Link-Ziel · Ebenen ein-/ausblenden</span></span>
           <div class="seg" data-insp><button data-v="1" class="${insp?.on ? 'on' : ''}">An</button><button data-v="0" class="${insp?.on ? '' : 'on'}">Aus</button></div></div>
         <button class="row" data-a="measure"><span class="row-ic c-orange">${icon('ruler')}</span><span class="row-main"><span class="row-title">Messen & Maßstab</span><span class="row-sub">Strecken, Umfang & Flächen · Maßstab ${scaleName(scaleFor(currentPage()))}</span></span>${icon('chevronRight')}</button>
@@ -2706,6 +2767,7 @@ function moreSheet() {
       el.querySelectorAll('[data-a]').forEach(b => b.onclick = async () => {
         const a = b.dataset.a; api.close();
         if (a === 'toc') return tocSheet();
+        if (a === 'timetravel') return timeTravel();
         if (a === 'smartoc') return smartOutline();
         if (a === 'find') return import('./docsearch.js').then(m => m.openDocSearch(viewerApi())).catch(e => { console.error(e); toast('Funktion konnte nicht geladen werden', true); });
         if (a === 'measure') { if (E.mode !== 'measure') setMode('measure'); else scaleSheet(); return; }
@@ -2951,7 +3013,7 @@ async function spotlight(i = currentPage(), fromReader = false) {
           const before = { bytes: E.bytes, objects: JSON.stringify(E.objects) };
           const out = await addHighlights(E.bytes, pi, groups, info);
           E.bytes = out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
-          await db.put('files', { id: E.doc.id, data: E.bytes });
+          await commitBytes('Markierungen ins PDF geschrieben');
           E.doc.size = E.bytes.byteLength; await saveNow();
           const u = E.undo;
           await loadDocument(); setMode(E.mode, true);
@@ -3240,7 +3302,7 @@ async function pageManager() {
           let out = await pagesOp(E.bytes, { order });
           if (blank) { const { insertPaper } = await import('./paper.js'); out = await insertPaper(out, blank); }
           E.bytes = out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
-          await db.put('files', { id: E.doc.id, data: E.bytes });
+          await commitBytes('Seiten geändert');
           E.doc.size = E.bytes.byteLength; E.doc.pages = order.length + (blank ? blank.n : 0); await saveNow();
           await loadDocument(); setMode(E.mode, true); await updateThumb();
           toast('Seiten aktualisiert');
@@ -3338,5 +3400,5 @@ export function initEditor() {
     const maxW = Math.max(...E.infos.map(i => i.w));
     E.base = Math.max(0.2, (sc.clientWidth - 24) / maxW); layoutPages(); E.pages.forEach((_, i) => renderLayer(i)); rerenderVisible();
   });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && E.open) saveNow(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && E.open) saveNow().then(verCheckpoint); });
 }

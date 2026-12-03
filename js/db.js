@@ -1,5 +1,6 @@
-// IndexedDB: docs (Metadaten + Objekte), files (PDF-Bytes), assets (Unterschriften/Stempel), scans (Scan-Originale, nur lokal)
-const NAME = 'nibvion', VERSION = 3;   // 2: Store „scans“ (Scan-Originale, nur lokal) · 3: Store „voice“ (Sprachnotizen, nur lokal)
+// IndexedDB: docs (Metadaten + Objekte), files (PDF-Bytes), assets (Unterschriften/Stempel), scans (Scan-Originale, nur lokal),
+// versions/verblobs (Zeitreise-Zwischenstände, nur lokal – js/versions.js)
+const NAME = 'nibvion', VERSION = 4;   // 2: Store „scans“ (Scan-Originale, nur lokal) · 3: Store „voice“ (Sprachnotizen, nur lokal) · 4: „versions“ + „verblobs“ (Zeitreise, nur lokal)
 let _db;
 
 function open() {
@@ -8,7 +9,7 @@ function open() {
     const r = indexedDB.open(NAME, VERSION);
     r.onupgradeneeded = () => {
       const d = r.result;
-      for (const s of ['docs', 'files', 'assets', 'scans', 'voice']) {
+      for (const s of ['docs', 'files', 'assets', 'scans', 'voice', 'versions', 'verblobs']) {
         if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, { keyPath: 'id' });
       }
     };
