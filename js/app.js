@@ -37,7 +37,7 @@ import { saveCard } from './savecard.js';
 import { lockSvg, vaultLock } from './vaultlock.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.104.1';
+export const VERSION = '1.104.2';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -1799,7 +1799,6 @@ async function init() {
     },
   });
   initDock({ openDoc, allDocs });
-  import('./clipwatch.js').then(m => m.initClipWatch({ openDoc })).catch(e => console.warn(e));
   initUnitFx();
   initViewerKit();
   // Zeitreise: Versionen gelöschter Dokumente später im Hintergrund aufräumen
