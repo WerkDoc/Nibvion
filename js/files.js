@@ -608,6 +608,7 @@ function folderMenu(f) {
       <button class="row" data-a="rename"><span class="row-ic c-gray">${icon('rename')}</span><span class="row-main"><span class="row-title">Umbenennen</span></span></button>
       ${f.type !== 'id' ? `<button class="row" data-a="sub"><span class="row-ic c-green">${icon('folderPlus')}</span><span class="row-main"><span class="row-title">Unterordner erstellen</span></span></button>` : ''}
       <button class="row" data-a="move"><span class="row-ic c-teal">${icon('folderMove')}</span><span class="row-main"><span class="row-title">In Ordner verschieben</span><span class="row-sub">Samt Inhalt in einen anderen Ordner legen</span></span></button>
+      ${f.type !== 'id' ? `<button class="row" data-a="tax"><span class="row-ic c-green">${icon('archive')}</span><span class="row-main"><span class="row-title">Steuerberater-Paket (ZIP)</span><span class="row-sub">Belege auslesen, nummerieren · Deckblatt mit Summen + CSV</span></span></button>` : ''}
       <button class="row" data-a="color"><span class="row-ic c-orange">${icon('tag')}</span><span class="row-main"><span class="row-title">Farbe</span></span>${f.color ? `<i class="ff-dot" style="background:${tagC(f.color)}"></i>` : ''}</button>
       <button class="row" data-a="lock"><span class="row-ic c-violet">${icon('lock')}</span><span class="row-main"><span class="row-title">${f.lock?.hash ? 'Sperre verwalten' : 'Ordner sperren'}</span><span class="row-sub">${f.lock?.hash ? 'PIN, Face ID, wieder sperren, entfernen' : 'Mit PIN oder Face ID / Touch ID'}</span></span>${f.lock?.hash ? `<span class="row-end lk-on">${icon('lock')}</span>` : ''}</button>
       <button class="row" data-a="del"><span class="row-ic c-red">${icon('trash')}</span><span class="row-main"><span class="row-title" style="color:var(--danger)">Ordner löschen</span><span class="row-sub">Die Dokumente bleiben erhalten</span></span></button>
@@ -618,6 +619,8 @@ function folderMenu(f) {
         const a = b.dataset.a;
         if (a === 'open') return isOpenFolder(f.id) ? openFolder(f.id) : unlockFolder(f).then(ok => ok && openFolder(f.id));
         if (a === 'lock') return lockSheet(f, () => renderFiles());
+        // Steuerberater-Paket: gesperrte Ordner erst entsperren (Face ID / PIN)
+        if (a === 'tax') return import('./steuer.js').then(m => m.taxPackage(f, ctx)).catch(e => { console.error(e); toast('Funktion konnte nicht geladen werden', true); });
         // Löschen gibt die Dateien frei → bei gesperrten Ordnern erst entsperren
         if (a === 'del' && !isOpenFolder(f.id) && !(await unlockFolder(f))) return;
         if (a === 'color') return folderColorSheet(f);

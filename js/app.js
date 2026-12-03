@@ -15,7 +15,7 @@ import { moveToTrash, purgeExpired, trashSheet, isDeleted, TRASH_DAYS } from './
 import { searchSheet, extractText, ensureIndex } from './search.js';
 import { createBackup, shareBackup, readBackup, restoreBackup } from './backup.js';
 import { vaultExportFlow, vaultImportFlow } from './tresor.js';
-import { initEditor, openEditor, shareBytes, downloadBytes, closeEditorIfOpen, setDocPicker, setToolCtx, hideDocs } from './editor.js';
+import { initEditor, openEditor, shareBytes, downloadBytes, closeEditorIfOpen, setDocPicker, setToolCtx, hideDocs, viewerApi } from './editor.js';
 import { signatureSheet, stampSheet } from './assets.js';
 import { settings, applyTheme } from './settings.js';
 import { initMerge, mergeFlow } from './merge.js';
@@ -37,7 +37,7 @@ import { saveCard } from './savecard.js';
 import { lockSvg, vaultLock } from './vaultlock.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.101.0';
+export const VERSION = '1.102.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -311,7 +311,7 @@ async function docMenu(d) {
         ['redact', 'Schwärzen', 'redact', 'c-gray'],
         ['ocr', 'Text erkennen (OCR)', 'scan', 'c-teal'],
         ['text', 'Text extrahieren', 'textScan', 'c-blue'],
-        ['hf', 'Kopf- & Fußzeile', 'text', 'c-orange'], ['crop', 'Zuschneiden / A4', 'fit', 'c-blue'], ['labelcrop', 'Label / Bon zuschneiden', 'fit', 'c-orange'], ['blankpages', 'Leere Seiten entfernen', 'pageBlank', 'c-violet'], ['spreads', 'Doppelseiten teilen', 'spread', 'c-teal'], ['poster', 'Poster-Druck', 'grid', 'c-violet'],
+        ['hf', 'Kopf- & Fußzeile', 'text', 'c-orange'], ['crop', 'Zuschneiden / A4', 'fit', 'c-blue'], ['labelcrop', 'Label / Bon zuschneiden', 'fit', 'c-orange'], ['thermo', 'Thermobon restaurieren', 'wand', 'c-orange'], ['blankpages', 'Leere Seiten entfernen', 'pageBlank', 'c-violet'], ['spreads', 'Doppelseiten teilen', 'spread', 'c-teal'], ['poster', 'Poster-Druck', 'grid', 'c-violet'],
         ['wm', 'Wasserzeichen', 'drop', 'c-violet'], ['compress', 'Komprimieren', 'compress', 'c-green'], ['protect', 'Mit Passwort schützen', 'shieldLock', 'c-orange'],
         ['flipbook', 'Als 3D-Flipbook (.html)', 'book', 'c-orange'], ['gif', 'Als animiertes GIF', 'gif', 'c-violet'],
         ['word', 'Als Word exportieren', 'word', 'c-blue'], ['excel', 'Als Excel exportieren', 'excel', 'c-green'], ['rename', 'Umbenennen', 'rename', 'c-gray'], ['del', 'Löschen', 'trash', 'c-red']]
@@ -334,6 +334,7 @@ async function docMenu(d) {
         if (a === 'hf') return headerFooterSheet(d);
         if (a === 'crop') return cropSheet(d);
         if (a === 'labelcrop') return labelCropDoc(d);
+        if (a === 'thermo') return thermoDoc(d);
         if (a === 'dock') return pinToDock(d.id);
         if (a === 'blankpages') return blankTool(d);
         if (a === 'spreads') return spreadSheet(d);
@@ -383,6 +384,7 @@ const TOOL_GROUPS = [
   { title: 'Automatisieren', items: [
     { id: 'workflows', label: '1-Tap-Workflows', sub: 'Eigene Abläufe: z. B. Leere Seiten weg → A4 → Seitenzahlen → Komprimieren', icon: 'flash', c: 'c-orange' },
     { id: 'radar', label: 'Rechnungs-Radar (Excel/CSV)', sub: 'Viele Rechnungen & Belege auf einmal auslesen – Datum, Firma, Netto, MwSt., Brutto als Excel oder CSV', icon: 'radar', c: 'c-green' },
+    { id: 'taxzip', label: 'Steuerberater-Paket (ZIP)', sub: 'Ordner mit Belegen auslesen, sauber nummerieren – Deckblatt mit Summen, CSV für Excel/DATEV und alle PDFs in einem ZIP', icon: 'archive', c: 'c-green' },
     { id: 'invoices', label: 'Rechnungen nach Monat', sub: 'PDFs, Belegfotos oder ganze ZIP-Archive – landen automatisch im richtigen Monatsordner', icon: 'calendar', c: 'c-green' },
   ] },
   { title: 'Bearbeiten', items: [
@@ -397,6 +399,7 @@ const TOOL_GROUPS = [
     { id: 'hf', label: 'Kopf- & Fußzeile', sub: 'Seitenzahlen, Datum oder eigener Text', icon: 'text', c: 'c-orange' },
     { id: 'crop', label: 'Seiten zuschneiden', sub: 'Ränder entfernen · auf DIN A4 vereinheitlichen', icon: 'fit', c: 'c-blue' },
     { id: 'labelcrop', label: 'Label / Bon zuschneiden', sub: 'Versandlabel oder Kassenbon auf A4 – 1 Tipp, Seite wird auf den Druck beschnitten', icon: 'fit', c: 'c-orange' },
+    { id: 'thermo', label: 'Thermobon restaurieren', sub: 'Zerknitterte, vergilbte oder blasse Kassenbons gestochen scharf schwarz-weiß – mit Vorher/Nachher', icon: 'wand', c: 'c-orange' },
     { id: 'duplex', label: 'Duplex sortieren', sub: 'Vorder- & Rückseiten in die richtige Reihenfolge', icon: 'duplex', c: 'c-orange' },
     { id: 'spreads', label: 'Doppelseiten teilen', sub: 'Buch- & Heft-Scans in Einzelseiten', icon: 'spread', c: 'c-teal' },
     { id: 'poster', label: 'Poster-Druck (Kacheln)', sub: 'Große Seite auf mehrere A4-Blätter', icon: 'grid', c: 'c-violet' },
@@ -443,7 +446,7 @@ const TOOL_GROUPS = [
 
 // Kurze Namen für die Kacheln (lange Namen + Beschreibung stehen weiter in TOOL_GROUPS)
 const TOOL_SHORT = {
-  workflows: 'Workflows', radar: 'Rechnungs-Radar', edit: 'PDF bearbeiten', comment: 'Kommen­tieren', draw: 'Zeichnen', sign: 'Unter­schreiben', form: 'Formular', measure: 'Messen', crop: 'Zuschneiden',
+  workflows: 'Workflows', radar: 'Rechnungs-Radar', taxzip: 'Steuer­berater-Paket', thermo: 'Bon restaurieren', edit: 'PDF bearbeiten', comment: 'Kommen­tieren', draw: 'Zeichnen', sign: 'Unter­schreiben', form: 'Formular', measure: 'Messen', crop: 'Zuschneiden',
   spreads: 'Doppel­seiten teilen', poster: 'Poster-Druck', links: 'Links', blankpages: 'Leere Seiten weg',
   merge: 'Zusammen­fügen', extract: 'Seiten extrahieren', split: 'Aufteilen', compare: 'Vergleichen', blank: 'Leeres PDF', fold3d: '3D-Falten', flipbook: '3D-Flipbook',
   gif: 'PDF → GIF', pdf2excel: 'PDF → Excel', ocr: 'Text erkennen', protect: 'Passwort', sigs: 'Unter­schriften', stamps: 'Stempel',
@@ -458,6 +461,7 @@ const toolFavs = () => { const f = settings.get('toolFavs'); return Array.isArra
 // ----- Suche & Kategorien (wie Acrobat) -----
 // Zusätzliche Suchwörter je Werkzeug (Umgangssprache, englische Begriffe, Dateiendungen)
 const TOOL_KEYS = {
+  taxzip: 'steuerberater steuer datev zip paket belege buchhaltung finanzamt deckblatt summen csv excel nummerieren buchhalter jahresabschluss ust mwst', thermo: 'kassenbon bon thermo thermodruck quittung beleg knitter zerknittert vergilbt verblasst blass restaurieren entknittern lesbar schwarz weiß kontrast schärfen',
   workflows: 'automatisch ablauf schnell 1-tap aktion', radar: 'rechnung rechnungen beleg belege quittung auswerten auslesen stapel excel xlsx csv tabelle liste buchhaltung steuerberater datev lexoffice finanzamt steuer mwst ust umsatzsteuer netto brutto betrag summe ausgaben radar', invoices: 'zip archiv entpacken rechnung rechnungen monat monate sortieren ablegen ordner ebay amazon händler ersatzteile beleg belege buchhaltung finanzamt steuer datum', edit: 'ändern korrigieren text tippen schreiben abdecken',
   comment: 'markieren textmarker notiz anmerkung kommentar highlight', draw: 'stift malen skizze freihand',
   sign: 'unterschrift signatur unterzeichnen stempel datum haken ausfüllen', form: 'formular felder ausfüllen antrag',
@@ -614,6 +618,8 @@ function runTool(id) {
   switch (id) {
     case 'invoices': return invoicesTool();
     case 'radar': return radarTool();
+    case 'taxzip': return import('./steuer.js').then(m => m.taxFolderPicker({ docBytes })).catch(e => { console.error(e); toast('Funktion konnte nicht geladen werden', true); });
+    case 'thermo': return docPicker('Thermobon restaurieren', 'Knitter-Schatten und Vergilbung werden herausgerechnet, blasser Thermodruck wird gestochen scharf schwarz-weiß. Mit Vorher/Nachher-Vorschau.', thermoDoc);
     case 'workflows': return import('./workflows.js').then(m => m.workflowsSheet()).catch(e => { console.error(e); toast('Funktion konnte nicht geladen werden', true); });
     case 'edit': case 'comment': case 'draw': case 'sign': return chooseDoc(id);
     case 'pages': return chooseDoc('pages', 'Seiten verwalten');
@@ -1069,6 +1075,24 @@ async function labelCropDoc(d) {
     toast(`${r.changed} ${r.changed === 1 ? 'Seite' : 'Seiten'} zugeschnitten`);
     openDoc(id);
   } catch (e) { console.error(e); busy(false); toast('Zuschneiden hat nicht geklappt', true); }
+}
+
+// ----- Thermobon restaurieren (Vorher/Nachher, js/thermo.js) -----
+async function thermoDoc(d, page = 0, fromViewer = false) {
+  if (!d) return;
+  try {
+    const { thermoSheet } = await import('./thermo.js');
+    await thermoSheet(d, { docBytes, storeResult, renderRecents, openDoc, beforeOpen: fromViewer ? closeEditorIfOpen : null }, { page });
+  } catch (e) { console.error(e); toast('Funktion konnte nicht geladen werden', true); }
+}
+// Aus dem Viewer: erst Änderungen sichern, dann mit der gerade sichtbaren Seite starten
+async function thermoFromViewer() {
+  const v = viewerApi();
+  if (!v.open() || !v.doc()) return;
+  haptic();
+  try { await v.save(); } catch (e) { console.warn(e); }
+  const d = await db.get('docs', v.doc().id);
+  if (d) thermoDoc(d, v.current() || 0, true);
 }
 
 // ----- PDF → Word -----
@@ -1781,6 +1805,7 @@ async function init() {
     const a = e.target.closest('[data-action]')?.dataset.action;
     if (a === 'import') importPdfs();
     if (a === 'fab') fabSheet();
+    if (a === 'ed-thermo') thermoFromViewer();
     if (a === 'go-settings') switchTab('settings');
     if (a === 'search') searchSheet(openDoc);
     if (a === 'toggle-sort') { settings.set('sort', settings.get('sort') === 'name' ? 'new' : 'name'); renderRecents(); }

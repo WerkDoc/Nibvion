@@ -3501,3 +3501,63 @@ svg.layer .vpin-pop .vpin { transform-box: fill-box; transform-origin: center; a
   .tt-dock, .tt-veil, .tt-stamp, .tt-frame, .tt-frame canvas { transition: none; }
   .tt-frame { animation: none; }
 }
+
+/* ============ Steuerberater-Paket (js/steuer.js) ============ */
+.tx-lead, .th-lead { color: var(--text2); margin: 2px 2px 12px; font-size: 14px; line-height: 1.4; }
+.tx-head { display: flex; align-items: center; gap: 12px; margin: 0 2px 12px; }
+.tx-head > div { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tx-head b { font-size: 15.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tx-head span:not(.tx-ic) { color: var(--text2); font-size: 13px; }
+.tx-ic { width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; flex: none; background: var(--grad); color: #fff; box-shadow: 0 8px 20px rgba(255,106,91,.3); }
+.tx-ic .ico { width: 24px; height: 24px; }
+.tx-sums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+.tx-sums > div { padding: 10px 12px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.tx-sums > div.hi { background: #1c1f24; border-color: transparent; color: #fff; position: relative; overflow: hidden; }
+.tx-sums > div.hi::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--grad); }
+.tx-sums small { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text2); }
+.tx-sums .hi small { color: var(--accent); }
+.tx-sums b { font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tx-warn { grid-column: 1 / -1; margin: 0; padding: 8px 12px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 600; }
+.tx-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+.tx-it { padding: 10px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); animation: fadeUp .35s var(--ease) both; transition: border-color .25s; }
+.tx-it.miss { border-color: rgba(255,154,61,.55); }
+.tx-top { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.tx-top .doc-thumb { width: 30px; height: 40px; flex: none; }
+.tx-top .doc-thumb::after { display: none; }
+.tx-name { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tx-name b { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tx-name small { font-size: 12px; color: var(--text2); }
+.tx-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.tx-grid label { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.tx-grid label.wide { grid-column: span 2; }
+.tx-grid span { font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text3); padding-left: 2px; }
+.tx-grid input { width: 100%; min-width: 0; height: 34px; padding: 0 9px; border-radius: 10px; border: 1px solid var(--line2); background: var(--card2); color: var(--text); font: inherit; font-size: 16px; font-variant-numeric: tabular-nums; -webkit-appearance: none; appearance: none; transition: border-color .2s, box-shadow .2s; }
+.tx-grid input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.tx-grid label.hi input { font-weight: 700; }
+.tx-it.miss input[data-k="gross"]:placeholder-shown, .tx-it.miss input[data-k="date"]:invalid { border-color: rgba(255,154,61,.7); }
+.tx-go { position: sticky; bottom: 0; padding-top: 6px; background: linear-gradient(180deg, transparent, var(--bg2) 40%); }
+.tx-contents { list-style: none; margin: 10px 2px 4px; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.tx-contents li { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text2); animation: fadeUp .35s var(--ease) both; }
+.tx-contents li:nth-child(2) { animation-delay: 60ms; } .tx-contents li:nth-child(3) { animation-delay: 120ms; }
+.tx-contents .ico { width: 16px; height: 16px; color: var(--ok); flex: none; }
+
+/* ============ Thermobon restaurieren (js/thermo.js) ============ */
+.th-chip { padding: 9px 11px; }
+.th-cmp { position: relative; width: 100%; max-height: 52vh; aspect-ratio: 3 / 4; margin: 0 auto 10px; border-radius: 16px; overflow: hidden; background: var(--card2); border: 1px solid var(--line); touch-action: none; user-select: none; -webkit-user-select: none; cursor: ew-resize; display: flex; justify-content: center; }
+.th-cmp canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.th-cmp canvas[data-after] { clip-path: inset(0 0 0 50%); }
+.th-tag { position: absolute; top: 10px; z-index: 2; padding: 4px 9px; border-radius: 10px; font-size: 11.5px; font-weight: 700; background: rgba(18,20,23,.72); color: #fff; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); pointer-events: none; }
+.th-tag.l { left: 10px; } .th-tag.r { right: 10px; background: var(--grad); }
+.th-handle { position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.15), 0 0 12px rgba(0,0,0,.3); z-index: 2; pointer-events: none; }
+.th-handle i { position: absolute; top: 50%; left: 50%; width: 38px; height: 38px; margin: -19px 0 0 -19px; border-radius: 50%; background: var(--grad); display: flex; align-items: center; justify-content: center; color: #fff; box-shadow: 0 6px 16px rgba(255,106,91,.45); transition: transform .25s var(--spring); }
+.th-handle .ico { width: 14px; height: 14px; margin: 0 -2px; }
+.th-cmp.drag .th-handle i { transform: scale(1.12); }
+.th-wait { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: rgba(18,20,23,.25); opacity: 0; pointer-events: none; transition: opacity .2s; }
+.th-wait.on { opacity: 1; }
+.th-wait .wf-spin { width: 28px; height: 28px; border-width: 3px; }
+.th-pager { display: flex; align-items: center; justify-content: center; gap: 14px; margin: -2px 0 6px; font-size: 13.5px; font-weight: 600; color: var(--text2); font-variant-numeric: tabular-nums; }
+.th-seg { width: 100%; }
+.th-seg button { flex: 1; }
+.th-prog { margin-top: 12px; }
+.th-prog[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .tx-it, .tx-contents li { animation: none; } }
