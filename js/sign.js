@@ -106,7 +106,16 @@ export function signaturePad(title = 'Neue Unterschrift') {
       const out = document.createElement('canvas'); out.width = Math.ceil(w * sc); out.height = Math.ceil(h * sc);
       const o = out.getContext('2d'); o.scale(sc, sc); o.translate(-x0 + pad2, -y0 + pad2); o.lineCap = 'round'; o.lineJoin = 'round';
       const keep = ctx; ctx = o; strokes.forEach(drawStroke); ctx = keep;
-      const res = { src: out.toDataURL('image/png'), w, h };
+      // Live-Replay: Strichpunkte mit relativer Zeit (dt in ms, Pausen zwischen Strichen gekürzt)
+      let t0 = null, tPrev = 0, off = 0;
+      const rec = strokes.map(s => {
+        const ts = s.pts.map(p => p.t);
+        if (t0 === null) t0 = ts[0];
+        else { const gap = ts[0] - tPrev; off += Math.max(0, gap - 220); }
+        tPrev = ts[ts.length - 1];
+        return { c: s.color, pts: s.pts.map(p => [+(p.x - x0 + pad2).toFixed(1), +(p.y - y0 + pad2).toFixed(1), +p.w.toFixed(2), Math.max(0, Math.round(p.t - t0 - off))]) };
+      });
+      const res = { src: out.toDataURL('image/png'), w, h, rec };
       // kurzer Lichtglanz über die fertige Unterschrift, dann schließen
       wrap.querySelector('[data-save]').disabled = true; pad.classList.add('saved');
       shine(pad).then(() => close(res));

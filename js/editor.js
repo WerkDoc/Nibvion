@@ -2071,6 +2071,54 @@ function addCentered(base, fx) {
   hint('Verschieben – am Eck-Punkt skalieren & drehen');
 }
 
+// Live-Replay: Der Stiftzug wird einmalig in der echten Schreibgeschwindigkeit nachgezeichnet
+// (requestAnimationFrame), danach wird die Unterschrift statisch eingefügt. Antippen überspringt.
+function replaySignature(a, W) {
+  return new Promise(resolve => {
+    try {
+      if (!a.rec?.length || noMotion()) return resolve();
+      const i = currentPage(); const [cx, cy] = visibleCenter(i), info = E.infos[i];
+      let w = W, h = W * a.h / a.w;
+      const maxW = info.w * 0.6; if (w > maxW) { h *= maxW / w; w = maxW; }
+      const p0 = toScreen(i, [cx - w / 2, cy - h / 2]), p1 = toScreen(i, [cx + w / 2, cy + h / 2]);
+      const sw = p1.x - p0.x, sh = p1.y - p0.y;
+      if (!(sw > 4 && sh > 4)) return resolve();
+      const dpr = Math.min(3, window.devicePixelRatio || 1);
+      const cv = document.createElement('canvas');
+      cv.width = Math.ceil(sw * dpr); cv.height = Math.ceil(sh * dpr);
+      cv.style.cssText = `position:fixed;left:${p0.x}px;top:${p0.y}px;width:${sw}px;height:${sh}px;z-index:90;pointer-events:auto;touch-action:none`;
+      document.body.appendChild(cv);
+      const g = cv.getContext('2d'); g.scale(dpr * sw / a.w, dpr * sh / a.h); g.lineCap = g.lineJoin = 'round';
+      const total = Math.max(...a.rec.map(s => s.pts[s.pts.length - 1][3]));
+      const k = total > 6000 ? 6000 / total : 1;                    // sehr lange Unterschriften etwas straffen
+      const done = new Array(a.rec.length).fill(0);
+      let t0 = 0, fin = false;
+      const finish = () => { if (fin) return; fin = true; cv.remove(); haptic(); resolve(); };
+      cv.addEventListener('pointerdown', e => { e.preventDefault(); finish(); });
+      const seg = (s, i2) => {
+        const p = s.pts, b = p[i2], q = p[i2 - 1];
+        g.strokeStyle = g.fillStyle = s.c; g.lineWidth = b[2]; g.beginPath();
+        if (i2 > 1) { const z = p[i2 - 2]; g.moveTo((z[0] + q[0]) / 2, (z[1] + q[1]) / 2); g.quadraticCurveTo(q[0], q[1], (q[0] + b[0]) / 2, (q[1] + b[1]) / 2); }
+        else { g.moveTo(q[0], q[1]); g.lineTo((q[0] + b[0]) / 2, (q[1] + b[1]) / 2); }
+        g.stroke();
+      };
+      const frame = ts => {
+        if (fin) return;
+        if (!t0) t0 = ts;
+        const t = (ts - t0) / k;
+        a.rec.forEach((s, si) => {
+          const p = s.pts;
+          if (!done[si] && p.length && p[0][3] <= t) { g.beginPath(); g.arc(p[0][0], p[0][1], Math.max(0.8, p[0][2] / 2), 0, 7); g.fill(); done[si] = 1; }
+          while (done[si] && done[si] < p.length && p[done[si]][3] <= t) seg(s, done[si]++);
+        });
+        if (t >= total + 60) { setTimeout(finish, 120); return; }
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    } catch (e) { console.warn(e); resolve(); }
+  });
+}
+
 // Empfänger-Platzhalter mittig auf die sichtbare Seite setzen
 function addSlot({ slot, label, w, h }) {
   const i = currentPage(); const [cx, cy] = visibleCenter(i), info = E.infos[i];
@@ -2304,7 +2352,11 @@ async function runAction(id) {
     catch { toast('Bild konnte nicht geladen werden', true); } finally { busy(false); }
   }
   if (id === 'slots') recipientSlotsSheet(addSlot);
-  if (id === 'signature') signatureSheet(a => { const W = 140; addCentered({ src: a.src, w: W, h: W * a.h / a.w, kindTag: 'sig' }); });
+  if (id === 'signature') signatureSheet(async a => {
+    const W = 140;
+    await replaySignature(a, W);
+    addCentered({ src: a.src, w: W, h: W * a.h / a.w, kindTag: 'sig' });
+  });
   if (id === 'stamp') stampSheet(a => { const st = freshStamp(a); const W = a.qr ? 100 : a.image ? 130 : st.w * 0.55; addCentered({ src: st.src, w: W, h: W * st.h / st.w, opacity: a.image || a.qr ? 1 : 0.95 }, 'stamp'); });
 }
 
@@ -3023,7 +3075,7 @@ async function pageManager() {
   sheet({
     title: 'Seiten verwalten',
     html: `<div class="pm-bar"><p class="pm-tip" data-tip></p><div class="seg pm-view" data-view><button data-v="grid">${icon('grid')}Raster</button><button data-v="flow">${icon('coverflow')}Cover-Flow</button><button data-v="lt" aria-label="Leuchttisch">${icon('lightbox')}<span class="pm-lt">Leuchttisch</span></button></div></div>
-      <div class="pm-tools"><button class="chip" data-findblank>${icon('pageBlank')} Leere Seiten finden</button><button class="chip" data-duplex>${icon('duplex')} Duplex sortieren</button></div>
+      <div class="pm-tools"><button class="chip" data-findblank>${icon('pageBlank')} Leere Seiten finden</button><button class="chip" data-duplex>${icon('duplex')} Duplex sortieren</button><button class="chip" data-extract>${icon('split')} Seitenbereiche extrahieren</button></div>
       <div class="page-grid no-swipe" data-grid></div>
       <div class="pm-flow" data-flow hidden></div>
       <div class="btn-row"><button class="btn" data-blank>${icon('plus')} Leere Seite</button><button class="btn primary" data-ok>${icon('check')} Übernehmen</button></div>`,
@@ -3045,6 +3097,11 @@ async function pageManager() {
             toast(`${del.size} ${del.size === 1 ? 'Seite' : 'Seiten'} entfernt – zum Speichern „Übernehmen“`);
           },
         });
+      };
+      el.querySelector('[data-extract]').onclick = async () => {
+        haptic();
+        try { const bytes = await exportBytes(); (await import('./extract.js')).extractSheet(E.doc, {}, { bytes }); }
+        catch (e) { console.error(e); toast('Funktion konnte nicht geladen werden', true); }
       };
       el.querySelector('[data-duplex]').onclick = () => {
         haptic();

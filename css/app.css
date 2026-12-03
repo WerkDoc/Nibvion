@@ -170,6 +170,7 @@ body:is(.in-editor, .selecting) :is(.fab, .fab .ico, .fab::before, .fab::after) 
 .seg button.on { background: var(--card); color: var(--text); box-shadow: 0 1px 4px rgba(0,0,0,.2); }
 .field { width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line2); background: var(--card2); font-size: 16px; outline: none; }
 .field:focus { border-color: var(--accent); }
+.field.bad { border-color: var(--danger); }
 .about { text-align: center; color: var(--text3); font-size: 12.5px; margin: 28px 0 10px; line-height: 1.6; }
 .about img { width: 54px; height: 54px; border-radius: 14px; display: block; margin: 0 auto 8px; }
 

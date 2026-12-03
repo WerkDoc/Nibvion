@@ -5,6 +5,7 @@
 import { icon } from './icons.js';
 import { toast, busy, sheet, esc, haptic, confirmDlg } from './ui.js';
 import { loadPdf, closePdf, pdfjsLib } from './pdfcore.js';
+import { reducedMotion } from './fx.js';
 
 const L = () => window.PDFLib;
 
@@ -96,6 +97,48 @@ export async function applyRedactions(bytes, boxes, { dpi = 200, onProgress } = 
   // Keine alten Metadaten übernehmen
   out.setTitle(''); out.setAuthor(''); out.setSubject(''); out.setKeywords([]); out.setProducer('Nibvion'); out.setCreator('Nibvion');
   return out.save();
+}
+
+// Partikel-Auflösung (~450 ms): der Inhalt unter den Balken zerfällt in kleine dunkle Partikel, die leicht
+// nach unten wegdriften, während der Balken tiefschwarz einrastet.
+export function dissolveEffect(cv, boxes, ms = 450) {
+  return new Promise(resolve => {
+    try {
+      const r = cv.getBoundingClientRect();
+      if (!boxes.length || reducedMotion() || r.width < 10) return resolve();
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const ov = document.createElement('canvas');
+      ov.width = Math.ceil(r.width * dpr); ov.height = Math.ceil(r.height * dpr);
+      ov.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;z-index:9999;pointer-events:none`;
+      document.body.appendChild(ov);
+      const g = ov.getContext('2d'); g.scale(dpr, dpr);
+      const R = boxes.map(b => ({ x: b.x * r.width, y: b.y * r.height, w: b.w * r.width, h: b.h * r.height }));
+      const area = R.reduce((a, b) => a + b.w * b.h, 0) || 1;
+      const ps = [];
+      for (const b of R) {
+        const cnt = Math.max(6, Math.min(70, Math.round(90 * b.w * b.h / area)));
+        for (let i = 0; i < cnt; i++) ps.push({ x: b.x + Math.random() * b.w, y: b.y + Math.random() * b.h, s: 1.5 + Math.random() * 2.8,
+          vx: (Math.random() - 0.5) * 18, vy: 14 + Math.random() * 38, d: Math.random() * 0.25, c: 20 + Math.random() * 50 | 0 });
+      }
+      haptic();
+      const t0 = performance.now();
+      const frame = now => {
+        const t = Math.min(1, (now - t0) / ms);
+        g.clearRect(0, 0, r.width, r.height);
+        g.globalAlpha = 0.78 + 0.22 * Math.min(1, t * 3.5);        // Balken rastet ein
+        g.fillStyle = '#000';
+        for (const b of R) g.fillRect(b.x, b.y, b.w, b.h);
+        for (const p of ps) {
+          const u = Math.max(0, (t - p.d) / (1 - p.d)); if (u <= 0) continue;
+          g.globalAlpha = (1 - u) * 0.9; g.fillStyle = `rgb(${p.c},${p.c},${p.c + 8})`;
+          const px = p.x + p.vx * u, py = p.y + p.vy * u + 22 * u * u, sz = p.s * (1 - u * 0.4);
+          g.fillRect(px, py, sz, sz);
+        }
+        if (t < 1) requestAnimationFrame(frame); else { g.globalAlpha = 1; setTimeout(() => { ov.remove(); resolve(); }, 30); }
+      };
+      requestAnimationFrame(frame);
+    } catch (e) { console.warn(e); resolve(); }
+  });
 }
 
 // ---------- Oberfläche ----------
@@ -236,6 +279,7 @@ export async function redactSheet(d, ctx) {
         if (!boxes.length) return toast('Markiere zuerst etwas zum Schwärzen', true);
         const pages = new Set(boxes.map(b => b.page)).size;
         if (!await confirmDlg('Endgültig schwärzen?', `${boxes.length} ${boxes.length === 1 ? 'Stelle' : 'Stellen'} auf ${pages} ${pages === 1 ? 'Seite' : 'Seiten'} werden unwiderruflich entfernt.${copy ? ' Das Original bleibt erhalten.' : ' Das Original wird ersetzt.'}`, 'Schwärzen')) return;
+        await dissolveEffect(cv, boxes.filter(b => b.page === cur));
         api.close(); busy(true, 'Wird geschwärzt …');
         try {
           const outBytes = await applyRedactions(bytes, boxes, { onProgress: (i, n) => busy(true, `Seite ${i} von ${n} wird geschwärzt …`) });
