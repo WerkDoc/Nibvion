@@ -53,7 +53,7 @@ const MODES = {
     { id: 'eraser', label: 'Radierer', icon: 'eraser', kind: 'eraser' },
     { id: 'select', label: 'Scrollen', icon: 'hand', kind: 'select' },
   ] },
-  measure: { label: 'Messen & Maßstab', icon: 'ruler', tools: [
+  measure: { label: 'Messen & Maßstab', short: 'Messen', icon: 'ruler', tools: [
     { id: 'mline', label: 'Strecke', icon: 'ruler', kind: 'measure', hint: 'Linie ziehen – oder zwei Punkte antippen' },
     { id: 'mpath', label: 'Polygonzug', icon: 'polyline', kind: 'measure', hint: 'Punkte nacheinander antippen · ✓ zum Abschließen' },
     { id: 'marea', label: 'Fläche', icon: 'area', kind: 'measure', hint: 'Eckpunkte antippen · ersten Punkt erneut tippen zum Schließen' },
@@ -61,7 +61,7 @@ const MODES = {
     { id: 'mlist', label: 'Messungen', icon: 'list', kind: 'action' },
     { id: 'select', label: 'Verschieben', icon: 'hand', kind: 'select' },
   ] },
-  sign:    { label: 'Füllen & unterschreiben', icon: 'sign', tools: [
+  sign:    { label: 'Füllen & unterschreiben', short: 'Unterschreiben', icon: 'sign', tools: [
     { id: 'signature', label: 'Unterschrift', icon: 'sign', kind: 'action' },
     { id: 'text', label: 'Text', icon: 'text', kind: 'place', hint: 'Tippe auf die Stelle für den Text' },
     { id: 'date', label: 'Datum', icon: 'calendar', kind: 'place', hint: 'Tippe auf die Stelle für das Datum' },
@@ -761,7 +761,7 @@ function setMode(mode, first) {
   if (E.md) mCancel();
   E.mode = mode; E.tool = DEFAULT_TOOL[mode];
   if (E.tool === 'textedit') E.scanFx = {};
-  $('mode-label').textContent = MODES[mode].label;
+  $('mode-label').textContent = MODES[mode].short || MODES[mode].label;
   E.sel = null; hideSelMenu(); clearTsel(true); stopTts();
   renderToolbar();
   if (mode === 'edit' || mode === 'comment') E.pages.forEach((_, i) => loadText(i));
