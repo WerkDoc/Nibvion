@@ -4,7 +4,7 @@
 // darunter sind danach wirklich weg – nicht nur abgedeckt). Seiten ohne Schwärzung bleiben unverändert.
 import { icon } from './icons.js';
 import { toast, busy, sheet, esc, haptic, confirmDlg } from './ui.js';
-import { loadPdf, closePdf, pdfjsLib } from './pdfcore.js';
+import { loadPdf, closePdf, freeCanvas, pdfjsLib } from './pdfcore.js';
 import { reducedMotion } from './fx.js';
 
 const L = () => window.PDFLib;
@@ -77,18 +77,19 @@ export async function applyRedactions(bytes, boxes, { dpi = 200, onProgress } = 
       const scale = Math.min(dpi / 72, 4200 / Math.max(v1.width, v1.height));
       const vp = p.getViewport({ scale });
       const c = document.createElement('canvas');
-      c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
-      const ctx = c.getContext('2d');
-      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
-      await p.render({ canvasContext: ctx, viewport: vp }).promise;
-      ctx.fillStyle = '#000';
-      for (const b of list) {
-        const x = Math.floor(b.x * c.width), y = Math.floor(b.y * c.height);
-        ctx.fillRect(x, y, Math.ceil(b.w * c.width) + 1, Math.ceil(b.h * c.height) + 1);
-      }
-      const jpg = await new Promise((res, rej) => c.toBlob(bl => bl ? bl.arrayBuffer().then(a => res(new Uint8Array(a)), rej) : rej(new Error('JPEG')), 'image/jpeg', 0.9));
-      c.width = c.height = 1;
-      p.cleanup();
+      let jpg;
+      try {
+        c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+        await p.render({ canvasContext: ctx, viewport: vp }).promise;
+        ctx.fillStyle = '#000';
+        for (const b of list) {
+          const x = Math.floor(b.x * c.width), y = Math.floor(b.y * c.height);
+          ctx.fillRect(x, y, Math.ceil(b.w * c.width) + 1, Math.ceil(b.h * c.height) + 1);
+        }
+        jpg = await new Promise((res, rej) => c.toBlob(bl => bl ? bl.arrayBuffer().then(a => res(new Uint8Array(a)), rej) : rej(new Error('JPEG')), 'image/jpeg', 0.9));
+      } finally { freeCanvas(c); p.cleanup(); }            // ~70 MB bei 4200 px – auch bei Fehlern freigeben
       const img = await out.embedJpg(jpg);
       const page = out.addPage([v1.width, v1.height]);
       page.drawImage(img, { x: 0, y: 0, width: v1.width, height: v1.height });
@@ -134,7 +135,7 @@ export function dissolveEffect(cv, boxes, ms = 450) {
           const px = p.x + p.vx * u, py = p.y + p.vy * u + 22 * u * u, sz = p.s * (1 - u * 0.4);
           g.fillRect(px, py, sz, sz);
         }
-        if (t < 1) requestAnimationFrame(frame); else { g.globalAlpha = 1; setTimeout(() => { ov.remove(); resolve(); }, 30); }
+        if (t < 1) requestAnimationFrame(frame); else { g.globalAlpha = 1; setTimeout(() => { ov.remove(); freeCanvas(ov); resolve(); }, 30); }
       };
       requestAnimationFrame(frame);
     } catch (e) { console.warn(e); resolve(); }
@@ -152,7 +153,8 @@ export async function redactSheet(d, ctx) {
   busy(false);
   const N = pdf.numPages;
   let boxes = [], undo = [], cur = 0, copy = true;
-  const cache = new Map();             // Seite → gerendertes Bild
+  const cache = new Map();             // Seite → gerendertes Bild (nur die letzten paar, je ~10 MB)
+  let base = null;                     // gerade angezeigte Seite
   sheet({
     title: 'Schwärzen',
     html: `<p style="color:var(--text2);margin:0 2px 10px;font-size:14px;line-height:1.4">Ziehe mit dem Finger Rechtecke über alles, was weg soll. Antippen entfernt eine Markierung.</p>
@@ -172,14 +174,14 @@ export async function redactSheet(d, ctx) {
       <div class="row" style="padding:12px 2px 2px;border:0"><span class="row-main"><span class="row-title">Als Kopie speichern</span><span class="row-sub" style="display:block">Empfohlen – das Original bleibt erhalten</span></span>
         <div class="seg" data-copy><button data-v="1" class="on">An</button><button data-v="0">Aus</button></div></div>
       <div class="btn-row"><button class="btn primary" data-ok>${icon('redact')} Schwärzen anwenden</button></div>`,
-    onClose: () => closePdf(pdf),
+    onClose: () => { for (const c of cache.values()) freeCanvas(c); cache.clear(); base = null; closePdf(pdf); },
     onMount(el, api) {
       const cv = el.querySelector('[data-cv]'), g = cv.getContext('2d');
       const info = el.querySelector('[data-info]');
-      let base = null, drag = null, renderId = 0;
+      let drag = null, renderId = 0;
 
       const pageImg = async i => {
-        if (cache.has(i)) return cache.get(i);
+        if (cache.has(i)) { const c = cache.get(i); cache.delete(i); cache.set(i, c); return c; }   // zuletzt benutzt → ans Ende
         const p = await pdf.getPage(i + 1);
         const v = p.getViewport({ scale: 1 });
         const s = Math.min(1400 / v.width, 1800 / v.height);
@@ -188,7 +190,13 @@ export async function redactSheet(d, ctx) {
         c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
         const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
         await p.render({ canvasContext: x, viewport: vp }).promise;
-        cache.set(i, c);
+        p.cleanup();
+        cache.delete(i); cache.set(i, c);
+        // Beim Durchblättern nicht alle Seiten behalten (iOS-Speicher): älteste Bilder freigeben
+        for (const [k, old] of cache) {
+          if (cache.size <= 3) break;
+          if (k !== i && old !== base) { freeCanvas(old); cache.delete(k); }
+        }
         return c;
       };
       const draw = () => {
@@ -213,8 +221,9 @@ export async function redactSheet(d, ctx) {
       const show = async i => {
         cur = i; const id = ++renderId;
         info.innerHTML = `Seite ${cur + 1} / ${N}<small>wird geladen …</small>`;
-        const c = await pageImg(i);
+        let c = await pageImg(i);
         if (id !== renderId) return;
+        if (!c.width) { c = await pageImg(i); if (id !== renderId) return; }   // inzwischen freigegeben → neu zeichnen
         base = c; cv.width = c.width; cv.height = c.height;
         cv.classList.remove('pop'); void cv.offsetWidth; cv.classList.add('pop');
         draw();

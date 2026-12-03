@@ -2,7 +2,7 @@
 // Gescannte Seiten (ohne Text) werden mit Tesseract (lokal, lib/tesseract/) erkannt.
 // Der erkannte Text kommt als unsichtbare Textebene genau über die Wörter –
 // die Seite sieht gleich aus, ist aber durchsuchbar, markierbar und kopierbar.
-import { pdfjsLib } from './pdfcore.js';
+import { pdfjsLib, freeCanvas } from './pdfcore.js';
 
 const BASE = new URL('../lib/tesseract/', import.meta.url).href;
 const MIN_CHARS = 40;          // Seiten mit weniger Text gelten als „gescannt“
@@ -119,13 +119,14 @@ export async function ocrPdf(bytes, { onProgress, force = false } = {}) {
       const scale = Math.min(LONG_SIDE / Math.max(base.width, base.height), 4);
       const vp = page.getViewport({ scale });
       const c = document.createElement('canvas');
-      c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
-      const ctx = c.getContext('2d', { willReadFrequently: true });
-      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
-      await page.render({ canvasContext: ctx, viewport: vp }).promise;
-      const { data } = await worker.recognize(c, {}, { blocks: true, text: false });
-      c.width = c.height = 0;
-      page.cleanup();
+      let data;
+      try {
+        c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+        const ctx = c.getContext('2d', { willReadFrequently: true });
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+        ({ data } = await worker.recognize(c, {}, { blocks: true, text: false }));
+      } finally { freeCanvas(c); page.cleanup(); }
 
       // Unsichtbare Textebene schreiben
       const pp = doc.getPage(no - 1);
@@ -181,9 +182,12 @@ export async function recognizeCanvases(canvases, { onProgress } = {}) {
       cur = i + 1;
       say(`Seite ${cur} von ${canvases.length} wird gelesen …`, i / canvases.length);
       await tick();
-      const c = typeof canvases[i] === 'function' ? await canvases[i]() : canvases[i];
-      const { data } = await worker.recognize(c, {}, { blocks: true, text: true });
-      out.push(blocksToText(data));
+      const own = typeof canvases[i] === 'function';
+      const c = own ? await canvases[i]() : canvases[i];
+      try {
+        const { data } = await worker.recognize(c, {}, { blocks: true, text: true });
+        out.push(blocksToText(data));
+      } finally { if (own) freeCanvas(c); }          // selbst erzeugte Seite (~20 MB) gleich freigeben
     }
     return out;
   } finally { try { await worker.terminate(); } catch {} }
@@ -344,6 +348,7 @@ export async function recognizeWords(canvases, { onProgress, minConf = 60, mrz =
           if (good.length) lines.push(good.map(w => w.t).join(' '));
           words.push(...good);
         }
+        freeCanvas(pc);
       }
       step++;
       out.push({ words, lines, mrz: [] });
@@ -357,6 +362,7 @@ export async function recognizeWords(canvases, { onProgress, minConf = 60, mrz =
       const { data } = await worker.recognize(pc, {}, { blocks: true, text: true });
       step++;
       const k = pc.width / c.width;
+      freeCanvas(pc);
       for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) {
         const t = (l.text || '').replace(/\s+/g, '');
         if (t.length < 25 || (t.match(/</g) || []).length < 3) continue;
@@ -390,6 +396,7 @@ export async function extractPdfText(bytes, { onProgress } = {}) {
         const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
         const ctx = c.getContext('2d', { willReadFrequently: true }); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
         await page.render({ canvasContext: ctx, viewport: vp }).promise;
+        page.cleanup();
         return c;
       };
       const res = await recognizeCanvases(needs.map(render), { onProgress });
@@ -446,8 +453,9 @@ export function releaseEditOcr() {
  */
 export async function ocrEditItems(canvas, s, keyPrefix, ocrCanvas) {
   const w = await edWorker();
-  const { data } = await w.recognize(ocrCanvas || canvas, {}, { blocks: true, text: false });
-  edIdle = setTimeout(releaseEditOcr, 90000);
+  let data;
+  try { ({ data } = await w.recognize(ocrCanvas || canvas, {}, { blocks: true, text: false })); }
+  finally { clearTimeout(edIdle); edIdle = setTimeout(releaseEditOcr, 90000); }   // Worker (~100 MB) auch nach Fehlern wieder beenden
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const items = [];
   for (const b of data.blocks || []) for (const par of b.paragraphs || []) for (const line of par.lines || []) {

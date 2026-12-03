@@ -61,18 +61,22 @@ async function pump() {
     // Veraltet: anderes Dokument oder Blase zeigt längst eine andere Seite
     if (job.gen !== S.gen || (job.prio && job.i !== S.want && !S.cache.has(job.key))) { job.res(null); continue; }
     if (S.cache.has(job.key)) { job.res(S.cache.get(job.key)); continue; }
+    let c = null;
     try {
-      const pdf = S.pdf, page = await pdf.getPage(job.i + 1);
+      const pdf = S.pdf; if (!pdf) { job.res(null); continue; }
+      const page = await pdf.getPage(job.i + 1);
       const v = page.getViewport({ scale: 1 }), d = Math.min(2, devicePixelRatio || 1);
       const vp = page.getViewport({ scale: job.w * d / v.width });
-      const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+      c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
       const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
       await page.render({ canvasContext: g, viewport: vp }).promise;
+      page.cleanup();                                   // dekodierte Bilder der Seite gleich wieder freigeben
       if (job.gen !== S.gen) { job.res(null); continue; }
-      const url = c.toDataURL('image/jpeg', 0.72); c.width = c.height = 0;
+      const url = c.toDataURL('image/jpeg', 0.72);
       if (S.cache.size > 400) S.cache.delete(S.cache.keys().next().value);
       S.cache.set(job.key, url); job.res(url);
     } catch { job.res(null); }
+    finally { if (c) c.width = c.height = 0; }
     await new Promise(r => setTimeout(r, 0));
   }
   S.running = false;

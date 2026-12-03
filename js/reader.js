@@ -9,7 +9,7 @@
 // Die PDF-Datei wird dabei nicht verändert.
 import { icon } from './icons.js';
 import { haptic, esc } from './ui.js';
-import { pdfjsLib } from './pdfcore.js';
+import { pdfjsLib, freeCanvas } from './pdfcore.js';
 import { settings } from './settings.js';
 import { createFlip } from './pageflip.js';
 import { createCurl } from './pagecurl.js';
@@ -264,6 +264,8 @@ export function readerMode({ pdf, title = '', start = 0, spotlight = null }) {
         const vp = p.getViewport({ scale: w / v.width });
         const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
         await p.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+        p.cleanup();
+        if (!S.alive) return freeCanvas(c);
         box.innerHTML = ''; c.className = 'rd-img'; box.appendChild(c);
       } catch { box.textContent = 'Seite konnte nicht angezeigt werden'; }
     };
@@ -415,7 +417,7 @@ export function readerMode({ pdf, title = '', start = 0, spotlight = null }) {
 
     const close = () => {
       S.alive = false; io.disconnect(); flip?.destroy(); window.removeEventListener('resize', onResize);
-      el.classList.remove('show'); setTimeout(() => el.remove(), 300);
+      el.classList.remove('show'); setTimeout(() => { el.remove(); el.querySelectorAll('canvas').forEach(freeCanvas); }, 300);
       document.removeEventListener('keydown', key);
       resolve(cur);
     };

@@ -4,6 +4,7 @@
 // roten Punkt und verblassender Spur – das PDF selbst wird nicht verändert.
 import { icon } from './icons.js';
 import { haptic } from './ui.js';
+import { freeCanvas } from './pdfcore.js';
 
 const TRAIL_MS = 650;
 
@@ -58,15 +59,19 @@ export function presentMode({ pdf, start = 0, title = '' }) {
         c.style.width = Math.round(v.width * fit) + 'px'; c.style.height = Math.round(v.height * fit) + 'px';
         const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
         await page.render({ canvasContext: g, viewport: vp }).promise;
+        page.cleanup();
         c.className = 'pres-page';
         return c;
       })();
       P.cache.set(key, job);
       job.catch(() => P.cache.delete(key));
-      // Speicher klein halten: nur Seiten rund um die aktuelle behalten
-      for (const k of [...P.cache.keys()]) { const [pi, sz] = k.split('@'); if (sz !== `${w}x${h}` || Math.abs(+pi - P.i) > 2) P.cache.delete(k); }
+      // Speicher klein halten: nur Seiten rund um die aktuelle behalten (Leinwand bis ~56 MB → sofort freigeben)
+      for (const k of [...P.cache.keys()]) { const [pi, sz] = k.split('@'); if (sz !== `${w}x${h}` || Math.abs(+pi - P.i) > 2) { drop(P.cache.get(k)); P.cache.delete(k); } }
       return job;
     }
+    // Aus dem Cache gefallene Seite freigeben, sobald sie nicht mehr angezeigt wird (Ausblenden abwarten)
+    const drop = job => job?.then(c => setTimeout(() => { if (!c.isConnected) freeCanvas(c); }, 1200)).catch(() => {});
+    const dropAll = () => { for (const j of P.cache.values()) drop(j); P.cache.clear(); };
     const preload = () => { [P.i + 1, P.i - 1, P.i + 2].forEach(k => { if (k >= 0 && k < N) render(k).catch(() => {}); }); };
 
     async function show(dir = 0) {
@@ -296,7 +301,7 @@ export function presentMode({ pdf, start = 0, title = '' }) {
     };
     document.addEventListener('keydown', key);
     let rzT = 0;
-    const onResize = () => { clearTimeout(rzT); rzT = setTimeout(() => { fitLaser(); fitSpot(); SP.cur = null; SP.k = SP.target = 0; drawSpot(); P.cache.clear(); stage.innerHTML = ''; show(); }, 150); };
+    const onResize = () => { clearTimeout(rzT); rzT = setTimeout(() => { fitLaser(); fitSpot(); SP.cur = null; SP.k = SP.target = 0; drawSpot(); stage.innerHTML = ''; dropAll(); show(); }, 150); };
     window.addEventListener('resize', onResize);
 
     function close() {
@@ -305,7 +310,7 @@ export function presentMode({ pdf, start = 0, title = '' }) {
       try { wake?.release(); } catch {}
       try { if (document.fullscreenElement) document.exitFullscreen?.(); } catch {}
       el.classList.remove('show'); document.body.classList.remove('presenting');
-      setTimeout(() => { el.remove(); P.cache.clear(); }, 300);
+      setTimeout(() => { el.remove(); dropAll(); freeCanvas(lz); freeCanvas(sp); }, 300);
       resolve(P.i);
     }
     $('[data-x]').onclick = e => { e.stopPropagation(); close(); };

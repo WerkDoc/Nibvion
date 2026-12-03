@@ -38,6 +38,8 @@ export const db = {
   get: (s, id) => run(s, 'readonly', st => st.get(id)),
   all: (s) => run(s, 'readonly', st => st.getAll()),
   keys: (s) => run(s, 'readonly', st => st.getAllKeys()),
+  // Vorhanden? Zählt nur – lädt den (evtl. großen) Datensatz nicht
+  has: (s, id) => run(s, 'readonly', st => st.count(id)).then(n => n > 0),
   put: (s, v) => run(s, 'readwrite', st => st.put(v)).then(r => { tell(s, v.id, false); return r; }),
   del: (s, id) => run(s, 'readwrite', st => st.delete(id)).then(r => { tell(s, id, true); return r; }),
   clear: async (s) => { const ks = await db.keys(s); await run(s, 'readwrite', st => st.clear()); for (const k of ks) tell(s, k, true); },

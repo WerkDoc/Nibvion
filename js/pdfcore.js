@@ -64,19 +64,21 @@ function openPdf(bytes, { safe = false } = {}) {
 }
 
 export function closePdf(pdf) { try { pdf?.loadingTask?.destroy(); } catch {} }
+/** Canvas-Speicher sofort freigeben (iOS wartet sonst auf die Speicherbereinigung) */
+export function freeCanvas(c) { if (c) try { c.width = c.height = 0; } catch {} }
 
 export async function renderThumb(pdf, pageNo = 1, width = 220) {
   const p = await pdf.getPage(pageNo);
-  const v = p.getViewport({ scale: 1 });
-  const vp = p.getViewport({ scale: width / v.width });
   const c = document.createElement('canvas');
-  c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
-  await p.render({ canvasContext: ctx, viewport: vp }).promise;
-  const url = c.toDataURL('image/jpeg', 0.78);
-  c.width = c.height = 0; p.cleanup();
-  return url;
+  try {
+    const v = p.getViewport({ scale: 1 });
+    const vp = p.getViewport({ scale: width / v.width });
+    c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    await p.render({ canvasContext: ctx, viewport: vp }).promise;
+    return c.toDataURL('image/jpeg', 0.78);
+  } finally { freeCanvas(c); try { p.cleanup(); } catch {} }   // auch bei Fehlern freigeben
 }
 
 export async function pageInfos(pdf) {
