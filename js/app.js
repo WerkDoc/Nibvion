@@ -20,7 +20,10 @@ import { signatureSheet, stampSheet } from './assets.js';
 import { settings, applyTheme } from './settings.js';
 import { initMerge, mergeFlow } from './merge.js';
 import { initTranslate, translateFlow } from './translate.js';
-import { initUnitFx } from './unitfx.js';
+import { initUnitFx, ratesSheet, ratesSummary } from './unitfx.js';
+import { initVaultNote } from './vaultnote.js';
+import { initFlipthrough } from './flipthrough.js';
+import { initPageWheel } from './pagewheel.js';
 import { initViewerKit } from './viewerkit.js';
 import { initDock, renderDock, pinToDock } from './dock.js';
 import { allowImport, newDupState, sha256Hex, fingerprint } from './dupes.js';
@@ -37,7 +40,7 @@ import { saveCard } from './savecard.js';
 import { lockSvg, vaultLock } from './vaultlock.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.106.0';
+export const VERSION = '1.107.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -1573,6 +1576,11 @@ async function renderSettings() {
       <button class="row" data-s="restore"><span class="row-ic c-violet">${icon('restore')}</span><span class="row-main"><span class="row-title">ZIP-Backup wiederherstellen</span><span class="row-sub" style="display:block">ZIP-Datei aus „Dateien“ oder iCloud wählen</span></span><span class="row-end">${icon('chevronRight')}</span></button>
     </div>
 
+    <div class="group-title">Umrechner (offline)</div>
+    <div class="group">
+      <button class="row" data-s="rates"><span class="row-ic c-amber">${icon('gauge')}</span><span class="row-main"><span class="row-title">Wechselkurse</span><span class="row-sub" style="display:block">Markierte Beträge & Maße im PDF umrechnen · ${ratesSummary()} €</span></span><span class="row-end">${icon('chevronRight')}</span></button>
+    </div>
+
     <div class="group-title">Speicher</div>
     <div class="group">
       <div class="row"><span class="row-ic c-teal">${icon('storage')}</span><span class="row-main"><span class="row-title">Belegt</span><span class="row-sub" style="display:block">${docs.length} Dokument(e)</span></span><span class="row-end">${usage}</span></div>
@@ -1604,6 +1612,7 @@ async function renderSettings() {
     if (s === 'online') onlineSheet();
     if (s === 'cloud') cloudSheet();
     if (s === 'cache') return clearAppCache();
+    if (s === 'rates') return ratesSheet(renderSettings);
     if (s === 'stamps') stampSheet(null);
     if (s === 'profile') return import('./profile.js').then(m => m.profileSheet(renderSettings)).catch(e => { console.error(e); toast('Funktion konnte nicht geladen werden', true); });
     if (s === 'name') { const n = await promptDlg('Zusatzzeile in Stempeln', settings.get('stampName'), 'Speichern', 'z. B. Firmenname'); if (n !== null) { settings.set('stampName', n); renderSettings(); } }
@@ -1836,6 +1845,9 @@ async function init() {
   initDock({ openDoc, allDocs });
   initUnitFx();
   initViewerKit();
+  initVaultNote();
+  initFlipthrough();
+  initPageWheel();
   // Zeitreise: Versionen gelöschter Dokumente später im Hintergrund aufräumen
   setTimeout(() => import('./versions.js').then(m => m.sweep()).catch(e => console.warn(e)), 9000);
   initFiles({ openDoc, docMenu, docBytes, storeResult, onLock: () => hideDocs(isHidden), renderRecents, merge: ids => mergeFlow(ids, { onDone: () => { endSel(); renderRecents(); } }), importDocs: () => importPdfs(), importImages: () => runTool('imgscan'), scan: () => runTool('scan'), captureId: (f, c) => idCapture(f, c), invoices: invoicesTool, radar: docs => radarTool(docs), dupes: docs => dupeFinderTool(docs) });

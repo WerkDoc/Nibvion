@@ -415,8 +415,11 @@ export function readerMode({ pdf, title = '', start = 0, spotlight = null }) {
     window.addEventListener('resize', onResize);
     if (S.paged) requestAnimationFrame(() => setPaged(true));
 
+    // Markierter Text: Einheiten & Währungen offline umrechnen (js/unitfx.js)
+    let unitOff = null;
+    import('./unitfx.js').then(m => { if (S.alive) unitOff = m.attachSelectionUnits(el); }).catch(() => {});
     const close = () => {
-      S.alive = false; io.disconnect(); flip?.destroy(); window.removeEventListener('resize', onResize);
+      S.alive = false; unitOff?.(); unitOff = null; io.disconnect(); flip?.destroy(); window.removeEventListener('resize', onResize);
       el.classList.remove('show'); setTimeout(() => { el.remove(); el.querySelectorAll('canvas').forEach(freeCanvas); }, 300);
       document.removeEventListener('keydown', key);
       resolve(cur);
