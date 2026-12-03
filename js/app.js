@@ -37,7 +37,7 @@ import { saveCard } from './savecard.js';
 import { lockSvg, vaultLock } from './vaultlock.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.104.2';
+export const VERSION = '1.105.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -385,6 +385,7 @@ const TOOL_GROUPS = [
     { id: 'workflows', label: '1-Tap-Workflows', sub: 'Eigene Abläufe: z. B. Leere Seiten weg → A4 → Seitenzahlen → Komprimieren', icon: 'flash', c: 'c-orange' },
     { id: 'radar', label: 'Rechnungs-Radar (Excel/CSV)', sub: 'Viele Rechnungen & Belege auf einmal auslesen – Datum, Firma, Netto, MwSt., Brutto als Excel oder CSV', icon: 'radar', c: 'c-green' },
     { id: 'taxzip', label: 'Steuerberater-Paket (ZIP)', sub: 'Ordner mit Belegen auslesen, sauber nummerieren – Deckblatt mit Summen, CSV für Excel/DATEV und alle PDFs in einem ZIP', icon: 'archive', c: 'c-green' },
+    { id: 'dupefinder', label: 'Beleg-Dubletten-Finder', sub: 'Doppelte Rechnungen & Belege finden – gleiche Datei, Rechnungsnummer, Betrag & Datum – Kopie mit einem Tipp entfernen', icon: 'copy', c: 'c-orange' },
     { id: 'invoices', label: 'Rechnungen nach Monat', sub: 'PDFs, Belegfotos oder ganze ZIP-Archive – landen automatisch im richtigen Monatsordner', icon: 'calendar', c: 'c-green' },
   ] },
   { title: 'Bearbeiten', items: [
@@ -446,7 +447,7 @@ const TOOL_GROUPS = [
 
 // Kurze Namen für die Kacheln (lange Namen + Beschreibung stehen weiter in TOOL_GROUPS)
 const TOOL_SHORT = {
-  workflows: 'Workflows', radar: 'Rechnungs-Radar', taxzip: 'Steuer­berater-Paket', thermo: 'Bon restaurieren', edit: 'PDF bearbeiten', comment: 'Kommen­tieren', draw: 'Zeichnen', sign: 'Unter­schreiben', form: 'Formular', measure: 'Messen', crop: 'Zuschneiden',
+  workflows: 'Workflows', dupefinder: 'Dubletten-Finder', radar: 'Rechnungs-Radar', taxzip: 'Steuer­berater-Paket', thermo: 'Bon restaurieren', edit: 'PDF bearbeiten', comment: 'Kommen­tieren', draw: 'Zeichnen', sign: 'Unter­schreiben', form: 'Formular', measure: 'Messen', crop: 'Zuschneiden',
   spreads: 'Doppel­seiten teilen', poster: 'Poster-Druck', links: 'Links', blankpages: 'Leere Seiten weg',
   merge: 'Zusammen­fügen', extract: 'Seiten extrahieren', split: 'Aufteilen', compare: 'Vergleichen', blank: 'Leeres PDF', fold3d: '3D-Falten', flipbook: '3D-Flipbook',
   gif: 'PDF → GIF', pdf2excel: 'PDF → Excel', ocr: 'Text erkennen', protect: 'Passwort', sigs: 'Unter­schriften', stamps: 'Stempel',
@@ -462,7 +463,7 @@ const toolFavs = () => { const f = settings.get('toolFavs'); return Array.isArra
 // Zusätzliche Suchwörter je Werkzeug (Umgangssprache, englische Begriffe, Dateiendungen)
 const TOOL_KEYS = {
   taxzip: 'steuerberater steuer datev zip paket belege buchhaltung finanzamt deckblatt summen csv excel nummerieren buchhalter jahresabschluss ust mwst', thermo: 'kassenbon bon thermo thermodruck quittung beleg knitter zerknittert vergilbt verblasst blass restaurieren entknittern lesbar schwarz weiß kontrast schärfen',
-  workflows: 'automatisch ablauf schnell 1-tap aktion', radar: 'rechnung rechnungen beleg belege quittung auswerten auslesen stapel excel xlsx csv tabelle liste buchhaltung steuerberater datev lexoffice finanzamt steuer mwst ust umsatzsteuer netto brutto betrag summe ausgaben radar', invoices: 'zip archiv entpacken rechnung rechnungen monat monate sortieren ablegen ordner ebay amazon händler ersatzteile beleg belege buchhaltung finanzamt steuer datum', edit: 'ändern korrigieren text tippen schreiben abdecken',
+  dupefinder: 'dublette dubletten doppelt doppelte duplikat duplikate kopie kopien gleich beleg belege rechnung rechnungen aufräumen bereinigen mehrfach', workflows: 'automatisch ablauf schnell 1-tap aktion', radar: 'rechnung rechnungen beleg belege quittung auswerten auslesen stapel excel xlsx csv tabelle liste buchhaltung steuerberater datev lexoffice finanzamt steuer mwst ust umsatzsteuer netto brutto betrag summe ausgaben radar', invoices: 'zip archiv entpacken rechnung rechnungen monat monate sortieren ablegen ordner ebay amazon händler ersatzteile beleg belege buchhaltung finanzamt steuer datum', edit: 'ändern korrigieren text tippen schreiben abdecken',
   comment: 'markieren textmarker notiz anmerkung kommentar highlight', draw: 'stift malen skizze freihand',
   sign: 'unterschrift signatur unterzeichnen stempel datum haken ausfüllen', form: 'formular felder ausfüllen antrag',
   pages: 'seiten drehen sortieren löschen reihenfolge verschieben', lightbox: 'leuchttisch lightbox auslegen tisch vergleichen sortieren sammeln mehrere pdfs fotograf', measure: 'messen maßstab plan fläche länge umfang meter',
@@ -618,6 +619,7 @@ function runTool(id) {
   switch (id) {
     case 'invoices': return invoicesTool();
     case 'radar': return radarTool();
+    case 'dupefinder': return dupeFinderTool();
     case 'taxzip': return import('./steuer.js').then(m => m.taxFolderPicker({ docBytes })).catch(e => { console.error(e); toast('Funktion konnte nicht geladen werden', true); });
     case 'thermo': return docPicker('Thermobon restaurieren', 'Knitter-Schatten und Vergilbung werden herausgerechnet, blasser Thermodruck wird gestochen scharf schwarz-weiß. Mit Vorher/Nachher-Vorschau.', thermoDoc);
     case 'workflows': return import('./workflows.js').then(m => m.workflowsSheet()).catch(e => { console.error(e); toast('Funktion konnte nicht geladen werden', true); });
@@ -1259,6 +1261,21 @@ async function invoicesTool(opts = {}) {
   } catch (e) { console.error(e); busy(false); toast('Das hat nicht geklappt', true); }
 }
 
+// ----- Beleg-Dubletten-Finder: Bestand oder Auswahl auf Doppelte prüfen -----
+async function dupeFinderTool(docs = null) {
+  try {
+    const { dupeFinderTool: open } = await import('./dupefinder.js');
+    await open({ docs, ctx: { allDocs, renderRecents } });
+  } catch (e) { console.error(e); busy(false); toast('Funktion konnte nicht geladen werden', true); }
+}
+// Kurzinfo für die Einstellungen (Profil nur als „x Angaben“ – nie die Werte selbst)
+function profileSub() {
+  try {
+    const p = JSON.parse(localStorage.getItem('nibvion.profile') || '{}'), n = Object.values(p).filter(v => String(v || '').trim()).length;
+    return n ? `${n} ${n === 1 ? 'Angabe' : 'Angaben'} · nur auf diesem Gerät` : 'Name, Adresse, IBAN & Co. für Formulare – nur auf diesem Gerät';
+  } catch { return 'Stammdaten für Formulare'; }
+}
+
 // ----- Rechnungs-Radar: viele Belege auslesen → Excel/CSV -----
 async function radarTool(docs = null) {
   try {
@@ -1512,6 +1529,7 @@ async function renderSettings() {
     <div class="group">
       <button class="row" data-s="sigs"><span class="row-ic c-green">${icon('sign')}</span><span class="row-main"><span class="row-title">Meine Unterschriften</span></span><span class="row-end">${icon('chevronRight')}</span></button>
       <button class="row" data-s="stamps"><span class="row-ic c-red">${icon('stamp')}</span><span class="row-main"><span class="row-title">Meine Stempel</span></span><span class="row-end">${icon('chevronRight')}</span></button>
+      <button class="row" data-s="profile"><span class="row-ic c-orange">${icon('user')}</span><span class="row-main"><span class="row-title">Mein Profil</span><span class="row-sub" style="display:block">${profileSub()}</span></span><span class="row-end">${icon('chevronRight')}</span></button>
       <button class="row" data-s="name"><span class="row-ic c-blue">${icon('user')}</span><span class="row-main"><span class="row-title">Zusatzzeile in Stempeln</span><span class="row-sub" style="display:block">${esc(settings.get('stampName') || 'Keine – z. B. Firmenname')}</span></span><span class="row-end">${icon('chevronRight')}</span></button>
       <div class="row"><span class="row-ic c-amber">${icon('calendar')}</span><span class="row-main"><span class="row-title">Datum in Stempeln</span></span>
         <div class="seg" data-sd><button data-v="1" class="${settings.get('stampDate') ? 'on' : ''}">An</button><button data-v="0" class="${settings.get('stampDate') ? '' : 'on'}">Aus</button></div></div>
@@ -1571,6 +1589,7 @@ async function renderSettings() {
     if (s === 'cloud') cloudSheet();
     if (s === 'cache') return clearAppCache();
     if (s === 'stamps') stampSheet(null);
+    if (s === 'profile') return import('./profile.js').then(m => m.profileSheet(renderSettings)).catch(e => { console.error(e); toast('Funktion konnte nicht geladen werden', true); });
     if (s === 'name') { const n = await promptDlg('Zusatzzeile in Stempeln', settings.get('stampName'), 'Speichern', 'z. B. Firmenname'); if (n !== null) { settings.set('stampName', n); renderSettings(); } }
     if (s === 'vault') vaultExportFlow({ version: VERSION, cloud: cloudOn(), onDone: () => { settings.set('lastVault', Date.now()); renderSettings(); } });
     if (s === 'vault-in') { const [f] = await pickFiles('file-vault'); if (f) vaultImportFlow(f, { cloud: cloudOn() }); }
@@ -1803,7 +1822,7 @@ async function init() {
   initViewerKit();
   // Zeitreise: Versionen gelöschter Dokumente später im Hintergrund aufräumen
   setTimeout(() => import('./versions.js').then(m => m.sweep()).catch(e => console.warn(e)), 9000);
-  initFiles({ openDoc, docMenu, docBytes, storeResult, onLock: () => hideDocs(isHidden), renderRecents, merge: ids => mergeFlow(ids, { onDone: () => { endSel(); renderRecents(); } }), importDocs: () => importPdfs(), importImages: () => runTool('imgscan'), scan: () => runTool('scan'), captureId: (f, c) => idCapture(f, c), invoices: invoicesTool, radar: docs => radarTool(docs) });
+  initFiles({ openDoc, docMenu, docBytes, storeResult, onLock: () => hideDocs(isHidden), renderRecents, merge: ids => mergeFlow(ids, { onDone: () => { endSel(); renderRecents(); } }), importDocs: () => importPdfs(), importImages: () => runTool('imgscan'), scan: () => runTool('scan'), captureId: (f, c) => idCapture(f, c), invoices: invoicesTool, radar: docs => radarTool(docs), dupes: docs => dupeFinderTool(docs) });
   document.querySelectorAll('.tab').forEach(t => t.onclick = () => switchTab(t.dataset.tab));
   // Pull-to-Scan: ganz oben in „Dateien“ nach unten ziehen → Scanner (im offenen Ordner mit diesem Ziel)
   initPullScan({
