@@ -309,6 +309,7 @@ async function loadDocument() {
   crumb('Seiten aufgebaut');
   scrubberReset(E.pdf);
   loadOutline();
+  document.dispatchEvent(new CustomEvent('nibvion:doc'));      // Zusatzfunktionen (z. B. Tresor-Vermerk) prüfen das neue PDF
 }
 
 // ======================= Inhaltsverzeichnis (PDF-Outline) =======================
@@ -1938,6 +1939,17 @@ export const viewerApi = () => ({
   async searchItems(i) { await loadText(i); return E.needOcr[i] ? (Array.isArray(E.ocr[i]) ? E.ocr[i] : []) : textItems(i); },
   flyTo: (i, r) => flyToRect(i, r),
   doc: () => E.doc,
+  pdf: () => E.pdf,
+  bytes: () => E.bytes,
+  // Seite mit „Zurück zur Lesestelle“-Pille ansteuern (Seiten-Wählrad, js/pagewheel.js)
+  leapTo: i => leap(i, () => jumpTo(i)),
+  // Neue PDF-Bytes übernehmen (z. B. Tresor-Vermerk in den Metadaten) – Seiten und Änderungen bleiben erhalten
+  async replaceBytes(out, label) {
+    E.bytes = out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
+    await commitBytes(label);
+    E.doc.size = E.bytes.byteLength; await saveNow();
+    await loadDocument(); setMode(E.mode, true);
+  },
   mode: () => E.mode,
   save: () => saveNow(),
   // Wort unter einem Bildschirmpunkt (Fachbegriff-Erklärer, js/viewerkit.js)
@@ -2860,6 +2872,8 @@ function moreSheet() {
         <button class="row" data-a="explode"><span class="row-ic c-violet">${icon('layers')}</span><span class="row-main"><span class="row-title">3D-Ebenen-Explosion</span><span class="row-sub">Seite in Hintergrund, Bilder, Text, Vektoren & Stempel zerlegen</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="fold3d"><span class="row-ic c-orange">${icon('foldSheet')}</span><span class="row-main"><span class="row-title">3D-Falt-Simulator</span><span class="row-sub">Flyer & Klappkarten in 3D falten · S. 1 außen, S. 2 innen</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="arwall"><span class="row-ic c-teal">${icon('arWall')}</span><span class="row-main"><span class="row-title">An der Wand testen (AR-Vorschau)</span><span class="row-sub">Seite live im Kamerabild an die Wand hängen · A4–A1, Rahmen, Foto</span></span>${icon('chevronRight')}</button>
+        <button class="row" data-a="vaultnote"><span class="row-ic c-orange">${icon('lock')}</span><span class="row-main"><span class="row-title">Tresor-Vermerk</span><span class="row-sub">Geheime Notiz mit PIN verschlüsselt im PDF verstecken</span></span>${icon('chevronRight')}</button>
+        <button class="row" data-a="flipthrough"><span class="row-ic c-violet">${icon('play')}</span><span class="row-main"><span class="row-title">Daumenkino</span><span class="row-sub">Seiten schnell abspielen · Unterschiede zwischen Plänen erkennen</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="present"><span class="row-ic c-violet">${icon('present')}</span><span class="row-main"><span class="row-title">Präsentieren</span><span class="row-sub">Vollbild mit Laserpointer</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="protocol"><span class="row-ic c-orange">${icon('toc')}</span><span class="row-main"><span class="row-title">Zusammenfassungs-Seite erstellen</span><span class="row-sub">Markierungen, Notizen, Lesezeichen & Stempel als Protokoll</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="info"><span class="row-ic c-blue">${icon('gauge')}</span><span class="row-main"><span class="row-title">Dokument-Info & Qualitäts-Check</span><span class="row-sub">Format, Schriften, Bildauflösung, Formularfelder</span></span>${icon('chevronRight')}</button>
@@ -2886,6 +2900,8 @@ function moreSheet() {
         if (a === 'find') return import('./docsearch.js').then(m => m.openDocSearch(viewerApi())).catch(e => { console.error(e); toast('Funktion konnte nicht geladen werden', true); });
         if (a === 'measure') { if (E.mode !== 'measure') setMode('measure'); else scaleSheet(); return; }
         if (a === 'view') return viewSheet();
+        if (a === 'vaultnote') return import('./vaultnote.js').then(m => m.openVaultSheet(viewerApi())).catch(e => { console.error(e); toast('Funktion konnte nicht geladen werden', true); });
+        if (a === 'flipthrough') return import('./flipthrough.js').then(m => m.openFlipthrough(viewerApi())).catch(e => { console.error(e); toast('Funktion konnte nicht geladen werden', true); });
         if (a === 'present') return present();
         if (a === 'explode') return explode();
         if (a === 'fold3d') return fold3d();

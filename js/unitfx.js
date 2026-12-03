@@ -4,10 +4,22 @@
 // Kurse sind feste Richtwerte (offline, nicht tagesaktuell) – hier anpassbar.
 import { tselHooks } from './editor.js';
 import { icon } from './icons.js';
-import { toast, haptic } from './ui.js';
+import { toast, haptic, sheet, esc as escH } from './ui.js';
+import { settings } from './settings.js';
 
 export const RATES_DATE = '12/2026';
 export const EUR_PER = { USD: 0.92, GBP: 1.17, CHF: 1.06, JPY: 0.0061, CNY: 0.128 };
+const BASE = { ...EUR_PER };
+const CUR_NAME = { USD: 'US-Dollar ($)', GBP: 'Pfund (£)', CHF: 'Franken (CHF)', JPY: 'Yen (¥)', CNY: 'Yuan (¥ / 元)' };
+
+/** Eigene Kurse aus den Einstellungen übernehmen (fehlende/ungültige → Richtkurs) */
+export function loadRates() {
+  const c = settings.get('eurRates') || {};
+  for (const k in BASE) { const v = +c[k]; EUR_PER[k] = v > 0 && isFinite(v) ? v : BASE[k]; }
+}
+export const ratesCustom = () => Object.keys(BASE).some(k => EUR_PER[k] !== BASE[k]);
+export const ratesLabel = () => ratesCustom() ? 'eigener Kurs' : `Richtkurs ${RATES_DATE}`;
+export const ratesSummary = () => ['USD', 'GBP', 'CHF'].map(k => `${k} ${EUR_PER[k].toLocaleString('de-DE', { maximumFractionDigits: 4 })}`).join(' · ');
 
 const CUR = { '$': 'USD', usd: 'USD', dollar: 'USD', dollars: 'USD', us$: 'USD', '£': 'GBP', gbp: 'GBP', pfund: 'GBP', '¥': 'JPY', jpy: 'JPY', yen: 'JPY', cny: 'CNY', rmb: 'CNY', '元': 'CNY', chf: 'CHF', fr: 'CHF', sfr: 'CHF' };
 const NUM = String.raw`\d{1,3}(?:[.,' ]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?`;
@@ -77,31 +89,36 @@ export function convert(text) {
 }
 
 // ---------- Bubble ----------
-let bub = null, lastKey = '';
-function ensure() {
-  if (bub) return bub;
-  bub = document.createElement('div'); bub.className = 'unitbub'; bub.setAttribute('role', 'status');
-  document.getElementById('editor').appendChild(bub);
-  bub.addEventListener('pointerdown', e => e.stopPropagation());
-  bub.addEventListener('click', async e => {
-    const b = e.target.closest('[data-c]'); if (!b) return;
-    haptic();
-    try { await navigator.clipboard.writeText(b.dataset.c); toast('Kopiert: ' + b.dataset.c); b.classList.add('done'); } catch { toast('Kopieren nicht möglich', true); }
-  });
-  return bub;
-}
 const e = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+function makeBubble(host, cls = '') {
+  const b = document.createElement('div'); b.className = 'unitbub ' + cls; b.setAttribute('role', 'status');
+  host.appendChild(b);
+  b.addEventListener('pointerdown', ev => ev.stopPropagation());
+  b.addEventListener('click', async ev => {
+    const btn = ev.target.closest('[data-c]'); if (!btn) return;
+    haptic();
+    try { await navigator.clipboard.writeText(btn.dataset.c); toast('Kopiert: ' + btn.dataset.c); btn.classList.add('done'); } catch { toast('Kopieren nicht möglich', true); }
+  });
+  return b;
+}
+/** Inhalt nur neu aufbauen, wenn sich etwas geändert hat */
+function fill(b, list) {
+  const key = list.map(x => x.from + x.txt).join('|') + ratesLabel();
+  if (key === b._key) return;
+  b._key = key;
+  b.innerHTML = list.map(x => `<button data-c="${e(x.copy)}"><span class="ub-from">${e(x.from)}</span><span class="ub-eq">≈</span><span class="ub-to">${e(x.txt)}</span><i>${icon('copy')}</i></button>`).join('')
+    + (list.some(x => x.txt.includes('€')) ? `<div class="ub-note">${ratesLabel()} · offline</div>` : '');
+}
+const hideB = b => { if (!b) return; b.classList.remove('show'); b._key = ''; };
+
+// ----- Ansicht (Viewer) -----
+let bub = null;
 function place(pos, text) {
   const list = convert(text || '');
   if (!list.length) return hide();
-  const b = ensure();
-  const key = list.map(x => x.from + x.txt).join('|');
-  if (key !== lastKey) {
-    lastKey = key;
-    b.innerHTML = list.map(x => `<button data-c="${e(x.copy)}"><span class="ub-from">${e(x.from)}</span><span class="ub-eq">≈</span><span class="ub-to">${e(x.txt)}</span><i>${icon('copy')}</i></button>`).join('')
-      + (list.some(x => x.txt.includes('€')) ? `<div class="ub-note">Richtkurs ${RATES_DATE} · offline</div>` : '');
-  }
+  const b = bub ??= makeBubble(document.getElementById('editor'));
+  fill(b, list);
   const h = b.offsetHeight || 40, w = b.offsetWidth || 220;
   // Die Aktionsleiste (Markieren, Kopieren …) liegt auf der einen Seite der Auswahl – die Bubble auf der anderen
   const above = pos.below;
@@ -112,6 +129,55 @@ function place(pos, text) {
   b.style.top = top + 'px';
   if (!b.classList.contains('show')) { b.classList.add('show'); haptic(); }
 }
-function hide() { bub?.classList.remove('show'); lastKey = ''; }
+function hide() { hideB(bub); }
 
-export function initUnitFx() { tselHooks.place = place; tselHooks.hide = hide; }
+// ----- Lesemodus: Auswahl im Fließtext (document-weite Auswahl, Bubble liegt fest im Fenster) -----
+/** Bubble für markierten Text innerhalb von `root`; gibt eine Funktion zurück, die Listener und Bubble wieder entfernt */
+export function attachSelectionUnits(root) {
+  const b = makeBubble(document.body, 'fx');
+  let raf = 0;
+  const upd = () => {
+    raf = 0;
+    const sel = getSelection(), text = sel && !sel.isCollapsed ? sel.toString() : '';
+    if (!text || !sel.anchorNode || !root.contains(sel.anchorNode)) return hideB(b);
+    const list = convert(text); if (!list.length) return hideB(b);
+    fill(b, list);
+    const r = sel.getRangeAt(0).getBoundingClientRect();
+    const h = b.offsetHeight || 40, w = b.offsetWidth || 220;
+    // unter die Auswahl (oben sitzt das Kopieren-Menü von iOS), sonst darüber
+    let top = r.bottom + 26; if (top + h > innerHeight - 12) top = Math.max(12, r.top - h - 14);
+    b.style.left = Math.min(innerWidth - w / 2 - 8, Math.max(w / 2 + 8, r.left + r.width / 2)) + 'px';
+    b.style.top = top + 'px';
+    if (!b.classList.contains('show')) b.classList.add('show');
+  };
+  const on = () => { if (!raf) raf = requestAnimationFrame(upd); };
+  document.addEventListener('selectionchange', on);
+  return () => { document.removeEventListener('selectionchange', on); if (raf) cancelAnimationFrame(raf); b.remove(); };
+}
+
+// ----- Einstellungen: eigene Wechselkurse -----
+/** Kurse als „1 USD = x €“ bearbeiten; onDone wird nach dem Speichern aufgerufen */
+export function ratesSheet(onDone) {
+  const fmtIn = v => String(+v.toPrecision(6)).replace('.', ',');
+  sheet({
+    title: 'Wechselkurse (offline)',
+    html: `<p style="color:var(--text2);margin:0 2px 10px;line-height:1.45;font-size:14px">Für die Umrechnung markierter Beträge in Euro. Die Werte sind Richtkurse und werden nie aus dem Netz geladen – trage hier deinen aktuellen Kurs ein.</p>
+      <div class="menu" style="margin-bottom:6px">${Object.keys(BASE).map(k => `<label class="row" style="cursor:text"><span class="row-main"><span class="row-title">1 ${k} =</span><span class="row-sub" style="display:block">${escH(CUR_NAME[k])}</span></span>
+        <input class="field" data-k="${k}" inputmode="decimal" autocomplete="off" value="${fmtIn(EUR_PER[k])}" style="width:92px;text-align:right"><span class="row-end">€</span></label>`).join('')}</div>
+      <div class="btn-row"><button class="btn" data-reset>Zurücksetzen</button><button class="btn primary" data-ok>Speichern</button></div>`,
+    onMount(el, api) {
+      el.querySelector('[data-reset]').onclick = () => { settings.set('eurRates', {}); loadRates(); haptic(); api.close(); toast('Richtkurse wiederhergestellt'); onDone?.(); };
+      el.querySelector('[data-ok]').onclick = () => {
+        const out = {}; let bad = false;
+        el.querySelectorAll('[data-k]').forEach(i => {
+          const v = parseNum(i.value.trim().replace(/€/g, ''));
+          if (!(v > 0 && isFinite(v) && v < 1e6)) { bad = true; i.style.outline = '2px solid var(--danger)'; } else { i.style.outline = ''; out[i.dataset.k] = v; }
+        });
+        if (bad) return toast('Bitte gültige Kurse eintragen (größer als 0)', true);
+        settings.set('eurRates', out); loadRates(); haptic(); api.close(); toast('Kurse gespeichert'); onDone?.();
+      };
+    },
+  });
+}
+
+export function initUnitFx() { loadRates(); tselHooks.place = place; tselHooks.hide = hide; }
