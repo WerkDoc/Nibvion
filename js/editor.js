@@ -68,6 +68,7 @@ const MODES = {
     { id: 'check', label: 'Haken', icon: 'checkSquare', kind: 'place', hint: 'Tippe auf die Stelle für den Haken' },
     { id: 'cross', label: 'Kreuz', icon: 'xSquare', kind: 'place', hint: 'Tippe auf die Stelle für das Kreuz' },
     { id: 'stamp', label: 'Stempel', icon: 'stamp', kind: 'action' },
+    { id: 'profile', label: 'Mein Profil', icon: 'user', kind: 'place', hint: 'Tippe auf ein Formularfeld – oder wähle zuerst einen Wert im Profil' },
     { id: 'slots', label: 'Empfänger', icon: 'form', kind: 'action' },
     { id: 'select', label: 'Auswahl', icon: 'hand', kind: 'select' },
   ] },
@@ -298,6 +299,7 @@ async function loadDocument() {
   if (E.pdf) closePdf(E.pdf);
   crumb('PDF wird geöffnet');
   E.pdf = await loadPdf(E.bytes, { safe: safeDoc() });
+  E.formFields = null; E.formFieldsP = null;
   crumb('Seitenmaße werden gelesen');
   E.infos = await pageInfos(E.pdf);
   crumb('Seiten werden aufgebaut');
@@ -516,7 +518,7 @@ async function closeEditor() {
     if (E.open || E.doc !== doc) return;
     io?.disconnect(); releasePages(); $('ed-pages').innerHTML = '';
     closePdf(E.pdf); E.pdf = null; scrubberReset(null);
-    E.bytes = null; E.hb = null; E.undo = []; E.redo = [];
+    E.bytes = null; E.hb = null; E.undo = []; E.redo = []; E.formFields = null; E.formFieldsP = null; E.profKey = null;
     E.text = {}; E.words = {}; E.lines = {}; E.ocr = {}; E.needOcr = {}; E.scanFx = {};
   }, 500);
   E.onClose && E.onClose();
@@ -759,7 +761,7 @@ function updPageChip() { const c = currentPage(); $('page-label').textContent = 
 // ======================= Modus & Werkzeuge =======================
 function setMode(mode, first) {
   if (E.md) mCancel();
-  E.mode = mode; E.tool = DEFAULT_TOOL[mode];
+  E.mode = mode; E.tool = DEFAULT_TOOL[mode]; E.profKey = null;
   if (E.tool === 'textedit') E.scanFx = {};
   $('mode-label').textContent = MODES[mode].short || MODES[mode].label;
   E.sel = null; hideSelMenu(); clearTsel(true); stopTts();
@@ -772,6 +774,7 @@ function setMode(mode, first) {
 function setTool(id) {
   const t = MODES[E.mode].tools.find(x => x.id === id);
   if (t.kind === 'action') return runAction(id);
+  if (id === 'profile') return profileFlow();
   const was = E.tool;
   E.tool = (E.tool === id && id !== 'select' && E.mode !== 'edit') ? 'select' : id;
   if (E.tool === 'textedit' && was !== 'textedit') E.scanFx = {};
@@ -2204,6 +2207,7 @@ function dropStamp(o) {
 
 function placeAt(i, x, y) {
   const t = E.tool;
+  if (t === 'profile') return placeProfile(i, x, y);
   if (t === 'voice') return placeVoice(i, x, y);
   if (t === 'check' || t === 'cross') {
     snapshot();
@@ -2223,6 +2227,85 @@ function placeAt(i, x, y) {
   E.objects.push(o); E.dirtyThumb = true; select(o.id); changed([i]);
   if (t === 'date') return;
   openTextEditor(o, true);
+}
+
+
+// ======================= Mein Profil (Formular-Auto-Fill) =======================
+// Stammdaten aus js/profile.js (nur lokal). Erkannt werden die echten Formularfelder (AcroForm) der PDF –
+// Tipp auf ein Feld setzt den Wert passend in Größe und Lage ein. Ohne Feld landet der Text an der Tippstelle.
+function profFields() {
+  if (E.formFields) return Promise.resolve(E.formFields);
+  const pdf = E.pdf, doc = E.doc;
+  if (!pdf) return Promise.resolve([]);
+  if (!E.formFieldsP) E.formFieldsP = import('./forms.js').then(m => m.readFields(pdf))
+    .then(l => { const f = l.filter(x => !x.readOnly && x.type === 'text'); if (E.pdf === pdf && E.doc === doc) E.formFields = f; return f; })
+    .catch(e => { console.warn(e); return []; });
+  return E.formFieldsP;
+}
+const pfBox = (f, info) => ({ x: f.rect.x * info.w, y: f.rect.y * info.h, w: f.rect.w * info.w, h: f.rect.h * info.h });
+function profileFlow() {
+  import('./profile.js').then(P => P.profileMenu({
+    active: E.profKey,
+    onPick: k => {
+      E.profKey = k; E.tool = 'profile'; E.sel = null; hideSelMenu();
+      renderToolbar(); E.pages.forEach((_, i) => renderLayer(i));
+      hint(`„${P.chipLabel(k)}“ – tippe auf das Feld`); haptic();
+      profFields();                                                   // Felder schon im Hintergrund lesen
+    },
+    onAuto: profAuto,
+  })).catch(e => { console.error(e); toast('Profil konnte nicht geladen werden', true); });
+}
+// Text für ein Feld (oder frei an einer Stelle) als Textobjekt anlegen bzw. das vorige Profil-Objekt im Feld ersetzen
+function profPut(i, f, text, at) {
+  const info = E.infos[i]; if (!info || !text) return null;
+  const base = settings.get('textSize');
+  const box = f ? pfBox(f, info) : null;
+  let o = f ? E.objects.find(q => q.type === 'text' && q.page === i && q.pfField === f.name) : null;
+  const fresh = !o;
+  if (fresh) o = { id: uid(), type: 'text', page: i, x: 0, y: 0, size: base, bold: false, color: settings.get('textColor'), text, ...(f ? { pfField: f.name } : {}) };
+  o.text = text; o.size = box ? Math.min(base, Math.max(6, box.h * 0.68)) : base;
+  measure(o);
+  if (box) { while (o.w > box.w - 4 && o.size > 6) { o.size = Math.max(6, o.size - 0.5); measure(o); } o.x = box.x + 2; o.y = box.y + (box.h - o.h) / 2; }
+  else { o.x = at.x; o.y = at.y - o.size * 0.6; }
+  if (fresh) E.objects.push(o);
+  return o;
+}
+async function placeProfile(i, x, y) {
+  const P = await import('./profile.js');
+  const info = E.infos[i]; if (!info) return;
+  const fields = await profFields();
+  const f = fields.filter(q => { if (q.page !== i) return false; const b = pfBox(q, info); return x >= b.x - 3 && x <= b.x + b.w + 3 && y >= b.y - 3 && y <= b.y + b.h + 3; })
+    .sort((a, b) => a.rect.w * a.rect.h - b.rect.w * b.rect.h)[0] || null;
+  const put = k => {
+    const val = P.profileValue(k);
+    if (!val) return toast(`Im Profil fehlt: ${P.chipLabel(k)}`, true);
+    snapshot();
+    const o = profPut(i, f, val, { x, y });
+    E.dirtyThumb = true; changed([i]); haptic();
+    hint(`${P.chipLabel(k)} eingesetzt${f ? '' : ' – Feld nicht erkannt, frei platziert'}`);
+    return o;
+  };
+  const key = E.profKey || (f && P.guessKey(`${f.label} ${f.name.split('.').pop()}`));
+  if (key) return put(key);
+  P.profileMenu({ hint: f ? 'Welcher Wert passt in dieses Feld?' : 'Welcher Wert soll an diese Stelle?', onPick: k => put(k) });
+}
+async function profAuto() {
+  const P = await import('./profile.js');
+  const doc = E.doc, fields = await profFields();
+  if (!E.open || E.doc !== doc) return;
+  if (!fields.length) return toast('Keine ausfüllbaren Formularfelder erkannt – wähle einen Wert und tippe auf die Stelle', true);
+  const todo = [];
+  for (const f of fields) {
+    if (f.value || E.objects.some(q => q.pfField === f.name)) continue;
+    const k = P.guessKey(`${f.label} ${f.name.split('.').pop()}`), v = k && P.profileValue(k);
+    if (v) todo.push([f, v]);
+  }
+  if (!todo.length) return toast('Kein Feld passend zu deinem Profil gefunden – tippe Felder einzeln an', true);
+  snapshot();
+  const pages = new Set();
+  for (const [f, v] of todo) { if (profPut(f.page, f, v)) pages.add(f.page); }
+  E.dirtyThumb = true; changed([...pages]); haptic();
+  toast(`${todo.length} ${todo.length === 1 ? 'Feld' : 'Felder'} ausgefüllt – prüfen und bei Bedarf verschieben`);
 }
 
 // ======================= Sprachnotiz-Pins =======================
