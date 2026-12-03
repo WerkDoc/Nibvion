@@ -211,5 +211,12 @@ function step(t) {
   parts.length = j;
   ctx.globalAlpha = 1;
   raf = parts.length ? requestAnimationFrame(step) : 0;
-  if (!raf) ctx.clearRect(0, 0, cv.width / dpr, cv.height / dpr);
+  if (!raf) release();
+}
+// Vollbild-Leinwand (iPhone ~12 MB) nach dem letzten Krümel wieder abbauen – ensure() legt sie bei Bedarf neu an
+function release() {
+  if (!cv) return;
+  removeEventListener('resize', resize);
+  cv.remove(); cv.width = cv.height = 0;
+  cv = ctx = null;
 }

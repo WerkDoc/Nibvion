@@ -92,7 +92,18 @@ export function leaveFiles() { if (cur) folderChain(cur).forEach(leftFolder); }
 
 export function openFolder(id, cat = null) { cur = id; curCat = cat; renderFiles(); }
 
-export async function renderFiles() {
+// Mehrere Aufrufe kurz hintereinander (Import, Cloud, Sperre …) → nur ein Aufbau gleichzeitig,
+// danach höchstens ein weiterer mit dem neuesten Stand (statt n-mal alle Dokumente zu laden)
+let filesJob = null, filesAgain = false;
+export function renderFiles() {
+  if (filesJob) { filesAgain = true; return filesJob; }
+  filesJob = (async () => {
+    try { do { filesAgain = false; await renderFilesNow(); } while (filesAgain); }
+    finally { filesJob = null; }
+  })();
+  return filesJob;
+}
+async function renderFilesNow() {
   const list = $('files-list'), head = $('files-head');
   if (!list) return;
   const [fs, docs] = await Promise.all([folders(), liveDocs()]);

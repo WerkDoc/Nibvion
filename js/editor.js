@@ -6,7 +6,7 @@ import { sheet, toast, busy, confirmDlg, promptDlg, esc, pickFiles, today, hapti
 import { saveCard } from './savecard.js';
 import { scrollDepth } from './depth.js';
 import { smoothAt } from './inksmooth.js';
-import { pdfjsLib, IOS, loadPdf, closePdf, pageInfos, flatten, pagesOp, renderThumb, inkPath, normalizeImage, TEXT_ASC, LINE_H, FONT_CSS, pdfFontInfo, addHighlights } from './pdfcore.js';
+import { pdfjsLib, IOS, loadPdf, closePdf, freeCanvas, pageInfos, flatten, pagesOp, renderThumb, inkPath, normalizeImage, TEXT_ASC, LINE_H, FONT_CSS, pdfFontInfo, addHighlights } from './pdfcore.js';
 import { makeSymbol, recipientSlotsSheet, SLOT_KINDS } from './sign.js';
 import { signatureSheet, stampSheet, freshStamp } from './assets.js';
 import { analyzeAll, blankReview, duplexOrder } from './pageorder.js';
@@ -142,7 +142,7 @@ async function loadDoc(docId) {
 
 // Nach dem Öffnen: „Zuletzt geöffnet“, Lesezeichen anbieten, Ring & Band aktualisieren
 function afterOpen(mode, page) {
-  E.doc.opened = Date.now(); db.put('docs', E.doc);
+  E.doc.opened = Date.now(); db.put('docs', E.doc).catch(e => console.warn(e));
   placeOverlays();
   bm.reset();
   if (!page && mode !== 'pages') setTimeout(() => { if (E.open) bm.offerResume(); }, 450);
@@ -173,8 +173,10 @@ function tabSync() {
   if (t) { t.name = E.doc.name; t.thumb = E.doc.thumb || t.thumb; }
 }
 // Aufräumen, bevor ein anderes PDF in den Editor kommt (wie beim Schließen, aber ohne Editor zu)
+// Speichern beim Verlassen darf das Schließen/Wechseln nie blockieren (sonst hängt der Editor fest)
+const saveSafe = () => saveNow().catch(e => { console.warn(e); toast('Änderungen konnten nicht gespeichert werden', true); });
 async function leaveDoc() {
-  await saveNow(); verCheckpoint();
+  await saveSafe(); verCheckpoint();
   E.ocrGen++; ocrQueue = []; releaseEditOcr(); lens?.close(); import('./docsearch.js').then(m => m.closeDocSearch()).catch(() => {});
   if (E.dirtyThumb) await updateThumb();
   toggleScrubber(false);
@@ -271,7 +273,7 @@ function saveMark(m) {
   if (!E.doc) return;
   if (m) E.doc.bookmark = m; else delete E.doc.bookmark;
   E.doc.objects = E.objects;
-  db.put('docs', E.doc);
+  db.put('docs', E.doc).catch(e => console.warn(e));
 }
 // Band & Tab-Leiste sitzen direkt unter Kopf- bzw. Werkzeugleiste
 function placeOverlays() {
@@ -497,7 +499,7 @@ export async function closeEditorIfOpen() { if (E.open) await closeEditor(); }
 
 async function closeEditor() {
   closePlayer();
-  await saveNow(); verCheckpoint();
+  await saveSafe(); verCheckpoint();
   if (E.doc) sweepVoice(E.doc.id, E.objects);
   E.ocrGen++; ocrQueue = []; releaseEditOcr(); lens?.close();
   if (E.dirtyThumb) await updateThumb();
@@ -507,7 +509,16 @@ async function closeEditor() {
   document.body.classList.remove('in-editor');
   E.sel = null; hideSelMenu(); E.tsel = null; hideTselBar(); insp?.reset(); stopTts();
   bm.hidePop(); bm.hideResume(); tabs.hide(); pill?.hide(); tloupe?.hide();
-  setTimeout(() => { if (!E.open) { $('ed-pages').innerHTML = ''; closePdf(E.pdf); E.pdf = null; } }, 500);
+  // Nach der Ausblend-Animation alles freigeben: Seiten-Leinwände, pdf.js-Dokument, PDF-Bytes, Undo-Stapel.
+  // Nur wenn inzwischen kein anderes PDF geöffnet wurde (schnelles Schließen → Öffnen).
+  const doc = E.doc;
+  setTimeout(() => {
+    if (E.open || E.doc !== doc) return;
+    io?.disconnect(); releasePages(); $('ed-pages').innerHTML = '';
+    closePdf(E.pdf); E.pdf = null; scrubberReset(null);
+    E.bytes = null; E.hb = null; E.undo = []; E.redo = [];
+    E.text = {}; E.words = {}; E.lines = {}; E.ocr = {}; E.needOcr = {}; E.scanFx = {};
+  }, 500);
   E.onClose && E.onClose();
 }
 
@@ -588,7 +599,14 @@ async function swapBytes(st, msg) {
 
 // ======================= Seiten-Layout =======================
 let io, depth;
+// Seiten-Leinwände sofort freigeben (iOS) und laufende pdf.js-Renderings abbrechen.
+// drop = false: Seiten bleiben stehen und werden später neu gezeichnet (rerenderVisible).
+function releasePages(drop = true) {
+  for (const p of E.pages) { try { p.task?.cancel?.(); } catch {} p.task = null; freeCanvas(p.canvas); p.rs = 0; }
+  if (drop) E.pages = [];
+}
 function buildPages() {
+  releasePages();
   const wrap = $('ed-pages'); wrap.innerHTML = '';
   wrap.classList.toggle('anim', E.infos.length <= 20);      // Einblend-Animation nur bei kurzen PDFs (iOS-Speicher)
   const sc = $('ed-scroll');
@@ -689,12 +707,24 @@ async function renderPageNow(i) {
   }
   finally { clearInterval(beat); if (c) c.width = c.height = 0; }  // abgebrochene Canvas sofort freigeben (iOS)
 }
-function freePage(i) {
+function freePage(i, sr = $('ed-scroll').getBoundingClientRect()) {
   const p = E.pages[i]; if (!p || !p.rs) return;
   // Nur weit entfernte Seiten freigeben
-  const r = p.el.getBoundingClientRect(), sr = $('ed-scroll').getBoundingClientRect();
+  const r = p.el.getBoundingClientRect();
   const far = lowMem() ? 1200 : 2500;
-  if (r.bottom < sr.top - far || r.top > sr.bottom + far) { p.canvas.width = p.canvas.height = 0; p.rs = 0; }
+  if (r.bottom < sr.top - far || r.top > sr.bottom + far) { freeCanvas(p.canvas); p.rs = 0; }
+}
+// Der IntersectionObserver meldet das Verlassen nur einmal (am Rand des Vorlade-Bereichs) – dann ist die
+// Seite noch nicht „weit weg“. Deshalb beim Scrollen gedrosselt nachprüfen, sonst bleiben alle je
+// gezeichneten Seiten im Speicher (lange PDFs → iOS beendet die App).
+let sweepT = 0;
+function sweepFar() {
+  if (sweepT) return;
+  sweepT = setTimeout(() => {
+    sweepT = 0; if (!E.open) return;
+    const sr = $('ed-scroll').getBoundingClientRect();
+    E.pages.forEach((p, i) => { if (p.rs) freePage(i, sr); });
+  }, 400);
 }
 let rerenderT;
 function rerenderVisible() {
@@ -840,25 +870,26 @@ async function runOcrQueue() {
     while (ocrQueue.length && E.open && gen === E.ocrGen) {
       const i = ocrQueue.shift(), p = E.pages[i];
       p?.el.querySelector('.scan-fx .scan-msg')?.replaceChildren('Text wird erkannt …');
+      let c = null, prep = null;
       try {
         const page = await E.pdf.getPage(i + 1);
         const base = page.getViewport({ scale: 1 });
         const sc = Math.min(2600 / Math.max(base.width, base.height), 4);
         const vp = page.getViewport({ scale: sc });
-        const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+        c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
         const ctx = c.getContext('2d', { willReadFrequently: true }); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
         await page.render({ canvasContext: ctx, viewport: vp }).promise;
+        page.cleanup();
         // Tabellenlinien vorher entfernen, sonst werden Zellen nicht gelesen
-        let prep = null;
         try { prep = (await import('./scan2office.js')).prepare(c); } catch (e) { console.warn(e); }
         const items = await ocrEditItems(c, sc, `${i}:o`, prep?.ocrCanvas);
-        if (prep?.ocrCanvas) prep.ocrCanvas.width = prep.ocrCanvas.height = 0;
-        c.width = c.height = 0;
+        freeCanvas(prep?.ocrCanvas); freeCanvas(c); prep = c = null;
         if (gen !== E.ocrGen) break;
         E.ocr[i] = items;
         if (!items.length) toast(`Seite ${i + 1}: kein Text gefunden`);
       } catch (err) {
         console.warn(err);
+        freeCanvas(prep?.ocrCanvas); freeCanvas(c);           // ~27 MB je Seite – auch im Fehlerfall freigeben
         if (gen === E.ocrGen) { E.ocr[i] = []; toast('Texterkennung fehlgeschlagen', true); }
       }
       if (gen === E.ocrGen) renderLayer(i);
@@ -2116,7 +2147,7 @@ function replaySignature(a, W) {
       const k = total > 6000 ? 6000 / total : 1;                    // sehr lange Unterschriften etwas straffen
       const done = new Array(a.rec.length).fill(0);
       let t0 = 0, fin = false;
-      const finish = () => { if (fin) return; fin = true; cv.remove(); haptic(); resolve(); };
+      const finish = () => { if (fin) return; fin = true; cv.remove(); freeCanvas(cv); haptic(); resolve(); };
       cv.addEventListener('pointerdown', e => { e.preventDefault(); finish(); });
       const seg = (s, i2) => {
         const p = s.pts, b = p[i2], q = p[i2 - 1];
@@ -2875,6 +2906,7 @@ async function pageView(mode, auto = false) {
     const { flipView } = await import('./flipview.js');
     guardSet(E.doc.id, 'view');
     E.hidden = true;
+    releasePages(false);        // Seiten liegen verdeckt unter der Vollbild-Ansicht → Speicher dafür freigeben
     const r = await flipView({ pdf, start: currentPage(), title: E.doc.name.replace(/\.pdf$/i, ''), mode, lowMem: lowMem(), onReady: () => setTimeout(guardClear, 4000) });
     E.hidden = false; guardClear();
     settings.set('viewMode', r.mode);
@@ -2986,6 +3018,7 @@ async function fold3d() {
     if (E.objects.length) { busy(true, 'Falt-Vorschau wird vorbereitet …'); temp = pdf = await loadPdf(await exportBytes()); busy(false); }
     const { foldView } = await import('./fold3d.js');
     E.hidden = true;
+    releasePages(false);        // verdeckt – wird beim Zurückkehren neu gezeichnet
     await foldView({ pdf, name: E.doc.name.replace(/\.pdf$/i, '') });
   } catch (e) { console.error(e); busy(false); toast('Falt-Simulator konnte nicht geöffnet werden', true); }
   finally { E.hidden = false; if (E.open) rerenderVisible(); if (temp) setTimeout(() => closePdf(temp), 600); }
@@ -3352,7 +3385,7 @@ export function initEditor() {
     done: i => { rerenderVisible(); updPageChip(); if (scrubFrom) pill.jumped(scrubFrom, i); scrubFrom = null; },
   });
   depth = scrollDepth(sc);   // Papier-Tiefenschatten beim schnellen Wischen
-  sc.addEventListener('scroll', () => { updPageChip(); if (E.sel) placeSelMenu(); if (E.tsel && tbar?.classList.contains('show')) placeTselBar(); insp?.reposition(); }, { passive: true });
+  sc.addEventListener('scroll', () => { updPageChip(); sweepFar(); if (E.sel) placeSelMenu(); if (E.tsel && tbar?.classList.contains('show')) placeTselBar(); insp?.reposition(); }, { passive: true });
   sc.addEventListener('contextmenu', e => { if (E.mode === 'view') e.preventDefault(); });
   // Pinch-Zoom
   let pinch = null;
@@ -3400,5 +3433,5 @@ export function initEditor() {
     const maxW = Math.max(...E.infos.map(i => i.w));
     E.base = Math.max(0.2, (sc.clientWidth - 24) / maxW); layoutPages(); E.pages.forEach((_, i) => renderLayer(i)); rerenderVisible();
   });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && E.open) saveNow().then(verCheckpoint); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && E.open) saveNow().then(verCheckpoint).catch(e => console.warn(e)); });
 }

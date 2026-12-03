@@ -5,7 +5,7 @@
 // Die neueste Version ist immer der aktuelle Stand („Jetzt“): dort ist die Ebene durchsichtig.
 import { icon } from './icons.js';
 import { haptic, toast, busy, esc } from './ui.js';
-import { loadPdf, closePdf, pageInfos, flatten } from './pdfcore.js';
+import { loadPdf, closePdf, freeCanvas, pageInfos, flatten } from './pdfcore.js';
 import * as Ver from './versions.js';
 
 let T = null;
@@ -144,7 +144,7 @@ const kb = n => n > 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB'
 
 // ---------- Überblend-Ebene auf der Seite ----------
 function attachVeil() {
-  T.veil?.remove();
+  if (T.veil) { T.veil.remove(); freeCanvas(T.A?.c); freeCanvas(T.B?.c); }
   const el = T.api.pageEl(T.page); if (!el) return;
   const v = document.createElement('div');
   v.className = 'tt-veil';
@@ -161,7 +161,15 @@ function follow() {
   if (!el) return;
   if (p === T.page && el.clientWidth === T.w && T.veil?.isConnected) return;
   T.page = p; T.gen++;
-  attachVeil(); info(); apply(T.x); prefetch(); thumbs();
+  attachVeil(); dropCache(); info(); apply(T.x); prefetch(); thumbs();
+}
+// Gerenderte Versionen anderer Seiten/Größen freigeben – sonst sammeln sich beim Weiterblättern
+// (Versionen × Seiten) große Leinwände an (je bis zu 20 MB)
+function dropCache() {
+  for (const [k, c] of T.cache) {
+    const [, pg, w] = k.split(':');
+    if (+pg !== T.page || +w !== T.w) { freeCanvas(c); T.cache.delete(k); }
+  }
 }
 
 function apply(x) {
@@ -227,7 +235,8 @@ function render(v, i) {
     if (T !== t || t.gen !== gen) return null;
     if (t.cache.has(key)) return t.cache.get(key);
     const c = await draw(v, i, t.w, t.h, Math.min(t.api.lowMem() ? 1.5 : 2, window.devicePixelRatio || 1), t.api.lowMem() ? 2.5e6 : 5e6);
-    if (T === t) t.cache.set(key, c);
+    if (T !== t || t.gen !== gen) { freeCanvas(c); return null; }   // inzwischen geschlossen / andere Seite
+    t.cache.set(key, c);
     return c;
   }).catch(e => { console.warn(e); return null; });
 }
@@ -307,8 +316,10 @@ export function closeTimeTravel() {
   t.veil?.classList.remove('show');
   const done = () => {
     t.dock.remove(); t.veil?.remove();
-    for (const c of t.cache.values()) { c.width = c.height = 0; }
+    for (const c of t.cache.values()) freeCanvas(c);
     t.cache.clear();
+    freeCanvas(t.A?.c); freeCanvas(t.B?.c);
+    t.frames?.forEach(f => freeCanvas(f.querySelector('canvas')));
     for (const p of t.pdfs.values()) p.then(closePdf).catch(() => {});
     t.pdfs.clear();
   };

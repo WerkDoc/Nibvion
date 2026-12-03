@@ -235,6 +235,7 @@ export async function autoCropLabels(bytes, onProgress) {
       const ctx = c.getContext('2d', { willReadFrequently: true });
       ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
       await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      page.cleanup();
       const box = inkBox(ctx.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
       const W = c.width, H = c.height;
       c.width = c.height = 0;

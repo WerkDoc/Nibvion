@@ -92,7 +92,7 @@ export function save(docId, bytes, objs, label = '') {
       }
     }
     const key = docId + ':' + hash;
-    if (!(await db.get('verblobs', key))) {
+    if (!(await db.has('verblobs', key))) {           // nur prüfen, nicht das ganze PDF laden
       const p = await pack(bytes);
       await db.rawPut('verblobs', { id: key, doc: docId, ...p });
     }

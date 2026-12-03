@@ -1516,6 +1516,9 @@ svg.layer .handle-ic { fill: none; stroke: #fff; stroke-width: 1.6; stroke-linec
 .backdrop { will-change: opacity; }
 /* Lange Menüs (z. B. ⋯ einer PDF): Zeilen unterhalb des Bildschirms erst zeichnen, wenn sie ins Bild scrollen */
 .sheet .menu > .row:nth-child(n+11) { content-visibility: auto; contain-intrinsic-size: auto 65px; }
+/* Große Bibliothek: Dokument-Zeilen weit unten (Startseite & Dateien) erst zeichnen bzw. ihre Vorschaubilder
+   dekodieren, wenn sie in die Nähe des Bildschirms kommen – spart Speicher und Ruckler beim Aufbau */
+.recent-list:not(.flow) > .doc-row:nth-child(n+15) { content-visibility: auto; contain-intrinsic-size: auto 86px; }
 /* ⋯ antippen: nur der Knopf reagiert, die ganze Zeile federt nicht mit (Schatten-Animation bremst sonst den Sheet-Start) */
 .doc-row:has(.doc-more:active):active { transform: none; box-shadow: var(--depth); }
 .doc-more { transition: transform .18s var(--ease), background .18s; }

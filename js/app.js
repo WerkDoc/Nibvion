@@ -2,7 +2,7 @@
 import { db, uid } from './db.js';
 import { icon, hydrateIcons } from './icons.js';
 import { toast, busy, sheet, confirmDlg, promptDlg, esc, fmtSize, fmtDate, pickFiles, today, haptic, measureGap, resetDocScroll } from './ui.js';
-import { loadPdf, closePdf, renderThumb, imagesToPdf, mergePdfs, blankPdf, normalizeImage, flatten, pageInfos } from './pdfcore.js';
+import { loadPdf, closePdf, freeCanvas, renderThumb, imagesToPdf, mergePdfs, blankPdf, normalizeImage, flatten, pageInfos } from './pdfcore.js';
 import { detectCorners, cropEditor, loadFileImage, render as renderScan, enhance as enhanceScan, FULL, FILTERS } from './scanner.js';
 import { liveScanner, cameraSupported, cardCorners } from './camera.js';
 import { textSheet } from './textview.js';
@@ -37,7 +37,7 @@ import { saveCard } from './savecard.js';
 import { lockSvg, vaultLock } from './vaultlock.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.102.0';
+export const VERSION = '1.103.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -244,7 +244,7 @@ async function allDocs() {
 
 let recentFlow = null;
 async function renderRecents() {
-  renderFiles();
+  if (document.body.dataset.tab === 'files') renderFiles();   // sonst baut switchTab('files') die Liste frisch auf
   renderDock();
   const all = await allDocs();
   const favOnly = settings.get('favOnly');
@@ -754,7 +754,7 @@ async function imageSheet(kind, camOpts = {}) {
 // Gescannte Seiten → PDF-Bytes
 async function scanPdfBytes(list, filter, adj) {
   const urls = [];
-  for (const it of list) { urls.push(renderScan(it, filter, 2200, adj).toDataURL('image/jpeg', 0.86)); await new Promise(r => setTimeout(r, 0)); }
+  for (const it of list) { const c = renderScan(it, filter, 2200, adj); urls.push(c.toDataURL('image/jpeg', 0.86)); freeCanvas(c); await new Promise(r => setTimeout(r, 0)); }
   return imagesToPdf(urls, { margin: 0 });
 }
 
@@ -939,12 +939,14 @@ async function pdfToImages() {
           const f = await db.get('files', d.id);
           const pdf = await loadPdf(f.data);
           const files = [];
-          for (let i = 1; i <= pdf.numPages; i++) {
-            const url = await renderThumb(pdf, i, 1600);
-            const blob = await (await fetch(url)).blob();
-            files.push(new File([blob], `${d.name.replace(/\.pdf$/i, '')}_Seite-${i}.jpg`, { type: 'image/jpeg' }));
-          }
-          closePdf(pdf); busy(false);
+          try {
+            for (let i = 1; i <= pdf.numPages; i++) {
+              const url = await renderThumb(pdf, i, 1600);
+              const blob = await (await fetch(url)).blob();
+              files.push(new File([blob], `${d.name.replace(/\.pdf$/i, '')}_Seite-${i}.jpg`, { type: 'image/jpeg' }));
+            }
+          } finally { closePdf(pdf); }
+          busy(false);
           if (navigator.canShare && navigator.canShare({ files })) { try { await navigator.share({ files }); } catch {} }
           else for (const fl of files) downloadBytes(await fl.arrayBuffer(), fl.name, 'image/jpeg');
         } catch (e) { console.error(e); busy(false); toast('Umwandeln fehlgeschlagen', true); }
@@ -1105,8 +1107,8 @@ async function docBytes(d) {
   let bytes = (await db.get('files', d.id)).data;
   if (d.objects?.length) {
     const pdf = await loadPdf(bytes);
-    const infos = await pageInfos(pdf);
-    closePdf(pdf);
+    let infos;
+    try { infos = await pageInfos(pdf); } finally { closePdf(pdf); }
     bytes = await flatten(bytes, d.objects, infos);
   }
   return bytes;
@@ -1160,11 +1162,13 @@ async function watermarkSheet(d) {
   try {
     [bytes, tools] = await Promise.all([docBytes(d), import('./tools.js')]);
     const pdf = await loadPdf(bytes);
-    const p1 = await pdf.getPage(1);
-    const vp = p1.getViewport({ scale: 1 });
-    pw = vp.width; ph = vp.height;
-    img = await new Promise(async (res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = await renderThumb(pdf, 1, 900); });
-    closePdf(pdf);
+    try {
+      const p1 = await pdf.getPage(1);
+      const vp = p1.getViewport({ scale: 1 });
+      pw = vp.width; ph = vp.height;
+      const src = await renderThumb(pdf, 1, 900);
+      img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+    } finally { closePdf(pdf); }
   } catch (e) { console.error(e); busy(false); return toast('PDF konnte nicht geladen werden', true); }
   busy(false);
   const st = { text: settings.get('wmText') || 'VERTRAULICH', opacity: settings.get('wmOpacity') ?? 0.25, color: settings.get('wmColor') || tools.WM_COLORS.rot, diagonal: settings.get('wmDiag') ?? true, scale: 1, copy: true };
@@ -1375,11 +1379,13 @@ function protectSheet(d) {
 // ----- Scan → Word / Excel (Layout-Erkennung) -----
 const MIME = { word: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', excel: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
 function pdfCanvases(bytes) {
-  // Liefert Funktionen, die die Seiten nacheinander rendern (spart Speicher)
+  // Liefert Funktionen, die die Seiten nacheinander rendern (spart Speicher).
+  // list.close() gibt das pdf.js-Dokument wieder frei (scanToOffice → finally).
   const list = [];
   const pdfP = loadPdf(bytes);
   return (async () => {
     const pdf = await pdfP;
+    list.close = () => closePdf(pdf);
     for (let i = 1; i <= pdf.numPages; i++) list.push(async () => {
       const page = await pdf.getPage(i);
       const base = page.getViewport({ scale: 1 });
@@ -1387,6 +1393,7 @@ function pdfCanvases(bytes) {
       const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
       const ctx = c.getContext('2d', { willReadFrequently: true }); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
       await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      page.cleanup();
       return c;
     });
     return list;
@@ -1394,11 +1401,12 @@ function pdfCanvases(bytes) {
 }
 async function scanToOffice(fmt, sources, baseName) {
   busy(true, 'Texterkennung wird geladen …');
+  let list = null, res = null;
   try {
-    const list = await sources;
+    list = await sources;
     const { recognizeLayout } = await import('./ocr.js');
     const conv = await import('./scan2office.js');
-    const res = await recognizeLayout(list, { prepare: conv.prepare, onProgress: (t, x) => busy(true, x > 0 && x < 1 ? `${t} ${Math.round(x * 100)} %` : t) });
+    res = await recognizeLayout(list, { prepare: conv.prepare, onProgress: (t, x) => busy(true, x > 0 && x < 1 ? `${t} ${Math.round(x * 100)} %` : t) });
     busy(true, 'Layout und Tabellen werden erkannt …');
     await new Promise(r => setTimeout(r, 30));
     const pages = res.map(r => conv.analyzePage(r.canvas, r.blocks, r.prep));
@@ -1411,6 +1419,10 @@ async function scanToOffice(fmt, sources, baseName) {
   } catch (e) {
     console.error(e); busy(false);
     toast(e?.message?.includes('geladen') ? e.message : 'Umwandeln fehlgeschlagen', true);
+  } finally {
+    // Seiten-Leinwände (je ~20 MB) und das pdf.js-Dokument sofort freigeben
+    res?.forEach(r => freeCanvas(r.canvas));
+    list?.close?.();
   }
 }
 async function exportExcel(d) {
@@ -1813,7 +1825,6 @@ async function init() {
     if (a === 'toggle-fav') { settings.set('favOnly', !settings.get('favOnly')); haptic(); renderRecents(); }
   });
   await renderRecents();
-  try { navigator.storage?.persist?.(); } catch {}
   // Geteilte / mit „Öffnen mit“ übergebene Dateien direkt öffnen
   initDesk({ importPdfs: () => importPdfs(), search: () => searchSheet(openDoc) });
   setTimeout(() => initIncoming({ importFile, renderRecents, openDoc, closeEditor: closeEditorIfOpen, officeToPdf, imageFiles: (kind, files) => imageSheet(kind, { files }) }), 700);
