@@ -9,6 +9,7 @@ import { shareBytes, downloadBytes } from './editor.js';
 import { visibleDocs, isLockedFolder, isOpenFolder, unlockFolder, leftFolder, lockSheet, onLockChange, refreshLocks, folderChain } from './lock.js';
 import { springFrames, reducedMotion } from './fx.js';
 import { bindFolderFan } from './folderfan.js';
+import { tidySort, snapRows, springIn, shakeSupported, shakeEnabled, enableShake, disableShake, resumeShake } from './tidy.js';
 
 export const ID_CATS = [
   { id: 'idcard', label: 'ID-Karte', sub: 'Personalausweis', icon: 'user', c: 'c-blue', sides: 2 },
@@ -26,6 +27,7 @@ export const TAGS = [
   { id: 'green', label: 'Grün', c: '#30d158' }, { id: 'blue', label: 'Blau', c: '#0a84ff' }, { id: 'purple', label: 'Lila', c: '#bf5af2' },
 ];
 const tagC = id => TAGS.find(t => t.id === id)?.c;
+let tidy = null;       // Aufräumen: null = Standard (zuletzt geändert) | 'date' | 'type'
 let filt = null;       // Filter: null = alle, 'fav' oder Tag-ID
 
 let ctx = {};
@@ -82,6 +84,7 @@ export async function ensureIdFolder() {
 export function initFiles(c) {
   ctx = c;
   refreshLocks().catch(() => {});
+  resumeShake(shakeTidy);
   onLockChange(() => { if (document.body.dataset.tab === 'files') renderFiles(); ctx.renderRecents?.(); ctx.onLock?.(); });
 }
 /** Tab „Dateien“ verlassen → offenen gesperrten Ordner wieder sperren */
@@ -95,7 +98,7 @@ export async function renderFiles() {
   const [fs, docs] = await Promise.all([folders(), liveDocs()]);
   let folder = cur && fs.find(f => f.id === cur);
   if (cur && (!folder || !isOpenFolder(cur))) { cur = null; curCat = null; folder = null; sel = null; }
-  const sortDocs = a => a.sort((x, y) => (y.updated || 0) - (x.updated || 0));
+  const sortDocs = a => tidy ? tidySort(a, tidy) : a.sort((x, y) => (y.updated || 0) - (x.updated || 0));
 
   if (!folder) {
     head.innerHTML = sel ? selHead() : `<h1 class="page-title">Dateien</h1><div class="fl-hbtns"><button class="icon-btn" data-flick aria-label="Schnips-Sortieren">${icon('flick')}</button><button class="icon-btn" data-sel aria-label="Auswählen">${icon('checkSquare')}</button><button class="icon-btn" data-action="search" aria-label="Suchen">${icon('search')}</button></div>`;
@@ -132,6 +135,7 @@ export async function renderFiles() {
       ${oldMonths >= 2 ? `<button class="fl-wide fl-group" data-c="grp"><span class="qt-ic c-orange">${icon('folderMove')}</span><span class="fl-wide-t"><b>${oldMonths} Monatsordner zusammenfassen</b><small>In Jahresordner verschieben, z. B. „Ersatzteile 2026“ › „01 Januar“</small></span>${icon('chevronRight')}</button>` : ''}
       <button class="fl-wide" data-c="inv"><span class="qt-ic c-green">${icon('calendar')}</span><span class="fl-wide-t"><b>Rechnungen nach Monat</b><small>PDFs, Belegfotos oder ZIP importieren – automatisch in Monatsordner</small></span>${icon('chevronRight')}</button>
       <div class="section-row"><h2 class="section-title">Alle <span class="fl-count">(${docs.length})</span></h2></div>
+      ${tidyBar(loose.length)}
       <div class="recent-list">
         ${top.map((f, i) => folderRow(f, count(f.id), i, subs(f.id))).join('')}
         ${docRows(loose, top.length)}
@@ -149,7 +153,7 @@ export async function renderFiles() {
       await refreshLocks(); renderFiles();
       toast(n ? `${n} Monatsordner in Jahresordner verschoben` : 'Nichts zu verschieben');
     });
-    bindFolderRows(list, fs); bindFilter(list);
+    bindFolderRows(list, fs); bindFilter(list); bindTidy(list);
     shown = loose; bindDocRows(list, loose); bindHead(head);
     return;
   }
@@ -195,14 +199,50 @@ export async function renderFiles() {
       ${cat ? `<button class="btn primary" data-add>${icon('plus')} ${esc(cat.label)} hinzufügen</button>`
       : `<button class="btn" data-scan>${icon('scan')} Scannen</button><button class="btn" data-imp>${icon('filePlus')} Importieren</button>`}
     </div>
+    ${cat ? '' : tidyBar(shown.length)}
     <div class="recent-list">${sub.map((f, i) => folderRow(f, cnt(f.id), i, childFolders(fs, f.id).length)).join('')}${docRows(shown, sub.length)}</div>
     ${!shown.length && !sub.length ? (filt ? `<div class="empty">${icon('tag')}<b>Keine passenden Dateien</b>In diesem Ordner hat keine Datei diesen Filter.</div>` : `<div class="empty">${icon('folder')}<b>Ordner ist leer</b>Scanne oder importiere Dokumente – sie landen direkt hier.</div>`) : ''}
     <div class="bottom-space"></div>`;
-  bindFilter(list); bindFolderRows(list, fs);
+  bindFilter(list); bindFolderRows(list, fs); bindTidy(list);
   list.querySelector('[data-scan]')?.addEventListener('click', () => ctx.scan());
   list.querySelector('[data-imp]')?.addEventListener('click', () => ctx.importDocs());
   list.querySelector('[data-add]')?.addEventListener('click', () => ctx.captureId(folder, cat));
   bindDocRows(list, shown);
+}
+
+// ---------- Aufräumen (Datum / Typ, Federanimation, optional Schütteln) ----------
+function tidyBar(n) {
+  if (n < 2 || sel) return '';
+  const m = tidy || 'date';
+  return `<div class="fl-tidy"><button class="tidy-go${tidy ? ' on' : ''}" data-tidy>${icon('wand')}Aufräumen</button>
+    <div class="seg tidy-seg" data-tidy-mode><button data-v="date" class="${m === 'date' ? 'on' : ''}">Datum</button><button data-v="type" class="${m === 'type' ? 'on' : ''}">Typ</button></div>
+    ${shakeSupported() ? `<button class="tidy-shake${shakeEnabled() ? ' on' : ''}" data-shake aria-label="Schütteln zum Aufräumen" aria-pressed="${shakeEnabled()}">${icon('flick')}</button>` : ''}</div>`;
+}
+async function doTidy(mode) {
+  if (sel || document.body.dataset.tab !== 'files') return;
+  tidy = mode || tidy || 'date';
+  const list = $('files-list'); if (!list) return;
+  const before = snapRows(list);
+  haptic();
+  await renderFiles();
+  const n = springIn(list, before);
+  toast(n ? `Aufgeräumt · ${tidy === 'type' ? 'nach Typ' : 'neueste zuerst'}` : 'Schon aufgeräumt');
+}
+function shakeTidy() {
+  if (document.hidden || document.body.classList.contains('in-editor') || document.querySelector('.sheet, .busy')) return;
+  doTidy();
+}
+function bindTidy(list) {
+  let mode = tidy || 'date';
+  list.querySelector('[data-tidy]')?.addEventListener('click', () => doTidy(mode));
+  list.querySelectorAll('[data-tidy-mode] button').forEach(b => b.onclick = () => { mode = b.dataset.v; haptic(); if (tidy) doTidy(mode); else list.querySelectorAll('[data-tidy-mode] button').forEach(x => x.classList.toggle('on', x === b)); });
+  list.querySelector('[data-shake]')?.addEventListener('click', async e => {
+    haptic();
+    if (shakeEnabled()) { disableShake(); e.currentTarget.classList.remove('on'); return toast('Schütteln aus'); }
+    const ok = await enableShake(shakeTidy);
+    e.currentTarget.classList.toggle('on', ok);
+    toast(ok ? 'iPhone schütteln räumt auf' : 'Bewegungssensor nicht erlaubt', !ok);
+  });
 }
 
 function folderRow(f, n, i, subs = 0) {

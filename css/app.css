@@ -3382,3 +3382,26 @@ svg.layer .vpin-pop .vpin { transform-box: fill-box; transform-origin: center; a
 .slot-lab { fill: #e2503f; font-weight: 700; font-family: -apple-system, Helvetica, Arial, sans-serif; pointer-events: none; opacity: .9; }
 .slot-x { fill: #ff6a5b; font-family: Helvetica, Arial, sans-serif; pointer-events: none; opacity: .8; }
 .slot-line { stroke: #ff6a5b; stroke-width: .7; opacity: .7; pointer-events: none; }
+
+/* ---------- Aufräumen (Datum/Typ + Schütteln) ---------- */
+.fl-tidy { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+.tidy-go { display: inline-flex; align-items: center; gap: 6px; padding: 7px 13px; border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--text); background: var(--card); border: 1px solid var(--line); transition: transform .3s cubic-bezier(0.34, 1.56, 0.64, 1), background .2s; }
+.tidy-go svg { width: 16px; height: 16px; color: var(--accent); }
+.tidy-go:active { transform: scale(.94); }
+.tidy-go.on { background: var(--accent-soft); border-color: rgba(255,106,91,.45); }
+.tidy-seg button { padding: 5px 10px; font-size: 12.5px; }
+.tidy-shake { margin-left: auto; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: var(--card); border: 1px solid var(--line); color: var(--text2); transition: transform .3s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.tidy-shake svg { width: 17px; height: 17px; }
+.tidy-shake.on { color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent2)); border-color: transparent; }
+.tidy-shake:active { transform: scale(.9); }
+
+/* ---------- Zwischenablage-Pille ---------- */
+.clip-pill { position: fixed; left: 50%; top: calc(var(--safe-top) + 10px); z-index: 190; width: min(92vw, 420px); display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 14px; border-radius: 999px; color: #fff; text-align: left; background: linear-gradient(135deg, var(--accent), var(--accent2)); box-shadow: 0 10px 30px rgba(255,106,91,.4); transform: translate(-50%, -160%); opacity: 0; transition: transform .5s cubic-bezier(0.34, 1.56, 0.64, 1), opacity .3s; }
+.clip-pill.show { transform: translate(-50%, 0); opacity: 1; }
+.clip-pill > svg { width: 20px; height: 20px; flex: none; }
+.clip-pill .cp-t { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.clip-pill small { font-size: 11px; opacity: .85; font-weight: 600; }
+.clip-pill b { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.clip-pill .cp-go { display: inline-flex; align-items: center; gap: 2px; padding: 6px 10px; border-radius: 999px; background: rgba(0,0,0,.22); font-size: 12.5px; font-weight: 700; flex: none; }
+.clip-pill .cp-go svg { width: 14px; height: 14px; }
+@media (prefers-reduced-motion: reduce) { .clip-pill, .tidy-go, .tidy-shake { transition: opacity .2s; } }

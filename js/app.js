@@ -36,7 +36,7 @@ import { saveCard } from './savecard.js';
 import { lockSvg, vaultLock } from './vaultlock.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.97.0';
+export const VERSION = '1.98.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -1758,6 +1758,7 @@ async function init() {
     },
   });
   initDock({ openDoc, allDocs });
+  import('./clipwatch.js').then(m => m.initClipWatch({ openDoc })).catch(e => console.warn(e));
   initUnitFx();
   initFiles({ openDoc, docMenu, docBytes, storeResult, onLock: () => hideDocs(isHidden), renderRecents, merge: ids => mergeFlow(ids, { onDone: () => { endSel(); renderRecents(); } }), importDocs: () => importPdfs(), importImages: () => runTool('imgscan'), scan: () => runTool('scan'), captureId: (f, c) => idCapture(f, c), invoices: invoicesTool, radar: docs => radarTool(docs) });
   document.querySelectorAll('.tab').forEach(t => t.onclick = () => switchTab(t.dataset.tab));
