@@ -37,7 +37,7 @@ import { saveCard } from './savecard.js';
 import { lockSvg, vaultLock } from './vaultlock.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.99.0';
+export const VERSION = '1.100.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -307,7 +307,7 @@ async function docMenu(d) {
         ['tags', 'Farb-Tags', 'tag', 'c-orange'],
         ['links', 'Links verwalten', 'link', 'c-blue'],
         ['form', 'Formular ausfüllen', 'form', 'c-blue'],
-        ['split', 'Aufteilen', 'split', 'c-teal'],
+        ['split', 'Aufteilen', 'split', 'c-teal'], ['extract', 'Seiten extrahieren', 'split', 'c-teal'],
         ['redact', 'Schwärzen', 'redact', 'c-gray'],
         ['ocr', 'Text erkennen (OCR)', 'scan', 'c-teal'],
         ['text', 'Text extrahieren', 'textScan', 'c-blue'],
@@ -344,6 +344,7 @@ async function docMenu(d) {
         if (a === 'protect') return protectSheet(d);
         if (a === 'form') return formDoc(d);
         if (a === 'split') return splitDoc(d);
+        if (a === 'extract') return lazyTool('./extract.js', 'extractSheet', d);
         if (a === 'redact') return redactDoc(d);
         if (a === 'share') return shareDoc(d);
         if (a === 'rename') {
@@ -409,6 +410,7 @@ const TOOL_GROUPS = [
     { id: 'collage', label: 'Foto-Collage', sub: 'Fotos als Magazin-PDF: Raster, Titelbild, Streifen, Polaroid', icon: 'collage', c: 'c-violet' },
     { id: 'merge', label: 'PDFs zusammenfügen', sub: 'Mehrere PDFs zu einem', icon: 'merge', c: 'c-orange' },
     { id: 'protocol', label: 'Zusammenfassungs-Seite erstellen', sub: 'Markierungen, Notizen & Stempel als Protokoll', icon: 'toc', c: 'c-orange' },
+    { id: 'extract', label: 'Seitenbereiche extrahieren', sub: 'z. B. 1-3, 7, 12-15 → neue PDF', icon: 'split', c: 'c-teal' },
     { id: 'split', label: 'PDF aufteilen', sub: 'Seiten als eigene PDFs speichern', icon: 'split', c: 'c-teal' },
     { id: 'compare', label: 'PDFs vergleichen', sub: 'Zwei Versionen Seite für Seite – Unterschiede markiert', icon: 'compare', c: 'c-orange' },
     { id: 'fold3d', label: '3D-Falt-Simulator', sub: 'Flyer, Klappkarten & Briefe (DIN lang, C5, C6) in 3D falten & Umschlag-Fenster prüfen', icon: 'foldSheet', c: 'c-orange' },
@@ -443,7 +445,7 @@ const TOOL_GROUPS = [
 const TOOL_SHORT = {
   workflows: 'Workflows', radar: 'Rechnungs-Radar', edit: 'PDF bearbeiten', comment: 'Kommen­tieren', draw: 'Zeichnen', sign: 'Unter­schreiben', form: 'Formular', measure: 'Messen', crop: 'Zuschneiden',
   spreads: 'Doppel­seiten teilen', poster: 'Poster-Druck', links: 'Links', blankpages: 'Leere Seiten weg',
-  merge: 'Zusammen­fügen', split: 'Aufteilen', compare: 'Vergleichen', blank: 'Leeres PDF', fold3d: '3D-Falten', flipbook: '3D-Flipbook',
+  merge: 'Zusammen­fügen', extract: 'Seiten extrahieren', split: 'Aufteilen', compare: 'Vergleichen', blank: 'Leeres PDF', fold3d: '3D-Falten', flipbook: '3D-Flipbook',
   gif: 'PDF → GIF', pdf2excel: 'PDF → Excel', ocr: 'Text erkennen', protect: 'Passwort', sigs: 'Unter­schriften', stamps: 'Stempel',
   ppt: 'PowerPoint → PDF', duplex: 'Duplex sortieren', text: 'Text extra­hieren', compress: 'Kompri­mieren', wm: 'Wasser­zeichen', translate: 'Über­setzen', pdf2word: 'PDF → Word', imgscan: 'Bild scannen', pages: 'Seiten verwalten', hf: 'Kopf- & Fußzeile',
 };
@@ -464,6 +466,7 @@ const TOOL_KEYS = {
   spreads: 'doppelseite buch heft teilen', poster: 'poster kacheln groß drucken a4', links: 'link url webadresse',
   blankpages: 'leer leere seiten entfernen rückseiten', scan: 'kamera scannen foto dokument fotografieren', imgscan: 'foto bild mediathek scannen gerade',
   img2pdf: 'bilder fotos jpg png heic screenshot pdf', collage: 'collage fotos magazin raster polaroid', merge: 'zusammenfügen verbinden kombinieren mehrere',
+  extract: 'seiten bereiche extrahieren auswählen herausziehen auszug neue pdf',
   split: 'aufteilen trennen extrahieren einzelne seiten', compare: 'vergleichen unterschied version änderungen', blank: 'leer neu notizpapier liniert kariert noten',
   pdf2img: 'bilder jpg png exportieren foto', word: 'word docx doc office', excel: 'excel xlsx xls csv tabelle office', ppt: 'powerpoint pptx präsentation folien office',
   fold3d: 'brief briefumschlag umschlag fenster din 5008 dl c5 c6 kreuzfalz z-falz falten falz flyer faltblatt klappkarte wickelfalz tri-fold leporello zickzack altarfalz fensterfalz druck vorschau 3d karte',
@@ -650,6 +653,7 @@ function runTool(id) {
     case 'form': return docPicker('Formular ausfüllen', 'Für PDFs mit ausfüllbaren Feldern (Anträge, Verträge, Formulare).', formDoc);
     case 'compare': return import('./compare.js').then(m => m.compareSheet(toolCtx())).catch(e => { console.error(e); toast('Funktion konnte nicht geladen werden', true); });
     case 'protocol': return docPicker('Zusammenfassungs-Seite', 'Alle Markierungen, Notizen, Lesezeichen und Stempel werden als übersichtliches Protokoll zusammengefasst – vorne einfügen oder als eigene PDF.', d => lazyTool('./protocol.js', 'protocolSheet', d));
+    case 'extract': return docPicker('Seitenbereiche extrahieren', 'Gib Seiten wie 1-3, 7, 12-15 ein – daraus entsteht eine neue PDF.', d => lazyTool('./extract.js', 'extractSheet', d));
     case 'split': return docPicker('PDF aufteilen', 'Seiten oder Bereiche als eigene PDFs speichern.', splitDoc);
     case 'sigs': return signatureSheet(null);
     case 'stamps': return stampSheet(null);
