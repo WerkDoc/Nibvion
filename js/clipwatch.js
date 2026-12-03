@@ -77,7 +77,9 @@ async function check(openDoc) {
 }
 
 export function initClipWatch({ openDoc }) {
-  if (!navigator.clipboard?.readText) return;
+  // Standardmäßig AUS: Das Lesen der Zwischenablage löst auf dem iPhone bei jedem App-Wechsel die „Einsetzen“-Blase aus.
+  let on = false; try { on = localStorage.getItem('nibvion.clipwatch') === '1'; } catch {}
+  if (!on || !navigator.clipboard?.readText) return;
   const run = () => check(openDoc);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(run, 350); });
   // iOS Safari erlaubt Lesen nur nach Nutzergeste → erster Tipp nach dem Öffnen löst die Prüfung aus
