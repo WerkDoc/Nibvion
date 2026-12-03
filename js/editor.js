@@ -1880,6 +1880,18 @@ export const viewerApi = () => ({
   // Suche: Textstücke ohne automatische Texterkennung (gescannte Seiten nur, wenn schon gelesen)
   async searchItems(i) { await loadText(i); return E.needOcr[i] ? (Array.isArray(E.ocr[i]) ? E.ocr[i] : []) : textItems(i); },
   flyTo: (i, r) => flyToRect(i, r),
+  doc: () => E.doc,
+  mode: () => E.mode,
+  save: () => saveNow(),
+  // Wort unter einem Bildschirmpunkt (Fachbegriff-Erklärer, js/viewerkit.js)
+  async wordAtClient(cx, cy) {
+    const i = E.pages.findIndex(p => { const r = p.el.getBoundingClientRect(); return cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom; });
+    if (i < 0) return null;
+    await loadText(i);
+    const r = E.pages[i].el.getBoundingClientRect(), inf = E.infos[i];
+    const w = wordAt(i, (cx - r.left) / r.width * inf.w, (cy - r.top) / r.height * inf.h);
+    return w ? { s: w.s, i } : null;
+  },
   async items(i, onOcr) {
     await loadText(i);
     if (E.needOcr[i]) {
