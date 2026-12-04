@@ -3717,3 +3717,7 @@ svg.layer .vpin-pop .vpin { transform-box: fill-box; transform-origin: center; a
 
 /* Sheet mit Tastatur: Höhe an den sichtbaren Bereich anpassen, Inhalt bleibt scrollbar */
 .kb-open .sheet { max-height: calc(var(--vvh, 100vh) - 12px); -webkit-overflow-scrolling: touch; }
+/* Passwort-Dialoge mit Tastatur: kompakt, damit beide Felder + Buttons sichtbar bleiben */
+.kb-open .pin.pw .pin-lock, .kb-open .pin.pw .pin-s, .kb-open .pin.tv .tv-warn { display: none; }
+.kb-open .pin.pw .pin-t { margin-top: 6px; }
+.kb-open .pin.pw .btn-row { margin-top: 10px; }
