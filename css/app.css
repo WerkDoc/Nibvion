@@ -124,32 +124,57 @@ input, textarea, select { font: inherit; color: var(--text); -webkit-user-select
 .empty .ico { width: 40px; height: 40px; margin: 0 auto 10px; color: var(--text3); }
 .empty b { color: var(--text); display: block; margin-bottom: 4px; }
 
-/* ---------- Tab bar & FAB ---------- */
-/* Tab-Leiste unten angedockt (volle Breite, bis in den Home-Balken-Bereich) */
-.tabbar { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--tabbar-h) + var(--bar-pad)); display: grid; grid-template-columns: repeat(5,1fr); grid-template-rows: calc(var(--tabbar-h) - 12px); align-content: start; padding: 6px max(10px, calc(50% - 230px)) var(--bar-pad); background: var(--glass); backdrop-filter: blur(22px) saturate(1.6); -webkit-backdrop-filter: blur(22px) saturate(1.6); border-top: 1px solid var(--line2); border-radius: 0; z-index: 20; transition: transform .4s var(--ease), opacity .3s; }
-.tab { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--text2); font-size: 10.5px; font-weight: 600; transition: color .25s; }
-.tab .ico { width: 22px; height: 22px; }
-.tab.active { color: var(--accent); }
-.tab-indicator { position: absolute; top: 6px; height: calc(var(--tabbar-h) - 12px); left: max(10px, calc(50% - 230px)); width: calc((100% - 2 * max(10px, calc(50% - 230px))) / 5); border-radius: 18px; background: var(--accent-soft); transition: transform .45s var(--spring); }
-/* Plus mittig in der Tab-Leiste (Platzhalter .tab-gap), halb über der Oberkante – wie bei iScanner */
-.fab { position: absolute; left: calc(50% - 30px); bottom: calc(var(--tabbar-h) + var(--bar-pad) - 30px); width: 60px; height: 60px; border-radius: 50%; background: var(--grad); color: #fff; display: grid; place-items: center; box-shadow: 0 10px 26px rgba(255,106,91,.45); z-index: 21; transition: transform .3s var(--spring); }
-.fab .ico { width: 28px; height: 28px; stroke-width: 2.2; }
-.fab:active { transform: scale(.88) rotate(90deg); }
-body.in-editor .tabbar { transform: translateY(110%); }
-body.in-editor .fab { transform: scale(0); }
-/* Plus wie bei iScanner: alle 3 s kurz zum × drehen (Kreis wächst mit), danach zwei Ringe nach außen.
-   Nur scale/rotate/opacity (eigene Eigenschaften, kollidieren nicht mit transform fürs Ein-/Ausblenden). */
-.fab { animation: fabNudge 3s ease-in-out 1.2s infinite; }
-.fab .ico { animation: fabTurn 3s ease-in-out 1.2s infinite; }
-.fab::before, .fab::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 4px solid rgba(255,106,91,.55); opacity: 0; pointer-events: none; animation: fabRing1 3s ease-out 1.2s infinite; }
-.fab::after { animation-name: fabRing2; }
-.fab:active, .fab:active .ico, .fab:active::before, .fab:active::after,
-body:is(.in-editor, .selecting) :is(.fab, .fab .ico, .fab::before, .fab::after) { animation: none; }
-@keyframes fabNudge { 0%, 4% { scale: 1; } 13%, 17% { scale: 1.1; } 27%, 100% { scale: 1; } }
-@keyframes fabTurn { 0%, 4% { rotate: 0deg; } 13%, 17% { rotate: 45deg; } 27%, 100% { rotate: 0deg; } }
-@keyframes fabRing1 { 0%, 33% { opacity: 0; scale: 1; } 35% { opacity: 1; scale: 1; } 56%, 100% { opacity: 0; scale: 1.45; } }
-@keyframes fabRing2 { 0%, 50% { opacity: 0; scale: 1; } 52% { opacity: 1; scale: 1; } 73%, 100% { opacity: 0; scale: 1.45; } }
-@media (prefers-reduced-motion: reduce) { .fab, .fab .ico, .fab::before, .fab::after { animation: none !important; } }
+/* ---------- Tab-Leiste: schwebender Kreis + konkave Mulde (v1.109) ----------
+   Leiste = SVG-Mulde zwischen zwei Flächen (.tb-track), Kreis = .tb-orb. Beide gleiten nur per
+   transform: translate3d über dieselbe Federkurve; die Position kommt rein aus CSS (--i = Platz 0–4),
+   ohne Messen und ohne resize-Listener. Mulde: Radius 32 um die Kreismitte (Kreis 52 px → 6 px Luftspalt). */
+:root { --tb-bg: #1c2029; --tb-ic: #6e7787; --tb-ic-on: #ffffff; --tb-orb-shadow: 0 8px 20px rgba(0,0,0,.42);
+  --tb-spring: cubic-bezier(.32,1.38,.58,1);
+  --tb-pad: max(10px, calc(50vw - 230px)); --tb-col: calc((100vw - 2 * var(--tb-pad)) / 5); }
+[data-theme="light"] { --tb-bg: #ffffff; --tb-ic: #b8c0cc; --tb-ic-on: #181b20; --tb-orb-shadow: 0 8px 20px rgba(15,23,42,.11); }
+.tabbar { --tb-x: calc(var(--tb-pad) + (var(--i, 0) + .5) * var(--tb-col));
+  position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--tabbar-h) + var(--bar-pad)); display: grid; grid-template-columns: repeat(5,1fr); grid-template-rows: var(--tabbar-h); align-content: start; padding: 0 var(--tb-pad) var(--bar-pad); z-index: 20; transition: transform .4s var(--ease); }
+.tb-surface { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.tb-track { position: absolute; top: 0; left: calc(-100vw - 55px); height: 100%; display: flex; transform: translate3d(var(--tb-x), 0, 0); transition: transform .6s var(--tb-spring); will-change: transform; }
+.tb-fill { flex: none; width: 100vw; height: 100%; background: var(--tb-bg); }
+.tb-fill:first-child { margin-right: -1px; }
+.tb-fill:last-child { margin-left: -1px; }
+.tb-notch { position: relative; flex: none; width: 112px; height: 100%; display: block; fill: var(--tb-bg); }
+.tb-orb { position: absolute; left: 0; top: -30px; width: 52px; height: 52px; pointer-events: none; transform: translate3d(calc(var(--tb-x) - 26px), 0, 0); transition: transform .6s var(--tb-spring); will-change: transform; }
+.tb-orb-in { position: absolute; inset: 0; border-radius: 50%; background: var(--tb-bg); box-shadow: var(--tb-orb-shadow); }
+.tab { position: relative; z-index: 1; display: grid; place-items: center; color: var(--tb-ic); transition: color .3s var(--ease); }
+.tab-ic { display: grid; place-items: center; transition: transform .6s var(--tb-spring); }
+.tab .ico { width: 24px; height: 24px; stroke-width: 1.6; }
+/* Aktives Icon hebt in den Kreis (Kreismitte 4 px über der Oberkante) */
+.tab.active { color: var(--tb-ic-on); }
+.tab.active .tab-ic { transform: translate3d(0, calc(-4px - var(--tabbar-h) / 2), 0); }
+.tab-plus .ico { transition: transform .45s var(--tb-spring); }
+.tab-plus.active .ico { transform: rotate(45deg); }
+/* Liquid Dip: Kreis (und aktives Icon) tauchen beim Gleiten kurz Richtung Mulde ein und federn zurück.
+   Zwei gleiche Keyframes (a/b) im Wechsel starten die Animation neu – ohne Timer und ohne Reflow. */
+.tabbar.dip-a .tb-orb-in, .tabbar.dip-a .tab.active:not(.tab-plus) .ico { animation: tbDipA .6s cubic-bezier(.3,.7,.4,1); }
+.tabbar.dip-b .tb-orb-in, .tabbar.dip-b .tab.active:not(.tab-plus) .ico { animation: tbDipB .6s cubic-bezier(.3,.7,.4,1); }
+@keyframes tbDipA { 0% { transform: none; } 38% { transform: translate3d(0, 8px, 0) scale(.94); } 72% { transform: translate3d(0, -2px, 0); } 100% { transform: none; } }
+@keyframes tbDipB { 0% { transform: none; } 38% { transform: translate3d(0, 8px, 0) scale(.94); } 72% { transform: translate3d(0, -2px, 0); } 100% { transform: none; } }
+.tab:active .tab-ic { opacity: .7; }
+body.in-editor .tabbar { transform: translate3d(0, calc(100% + 40px), 0); }
+
+/* „+“-Menü: kompakt direkt über der Mulde */
+.tb-scrim { position: absolute; inset: 0; z-index: 19; background: rgba(10,12,16,.2); opacity: 0; pointer-events: none; transition: opacity .25s var(--ease); }
+.tb-menu { position: absolute; left: 50%; bottom: calc(var(--tabbar-h) + var(--bar-pad) + 40px); width: 236px; margin-left: -118px; z-index: 22; padding: 6px; border-radius: 20px; background: var(--tb-bg); box-shadow: 0 16px 40px rgba(15,23,42,.16), 0 2px 6px rgba(15,23,42,.06);
+  opacity: 0; pointer-events: none; transform: translate3d(0, 14px, 0) scale(.9); transform-origin: 50% 100%; transition: opacity .2s var(--ease), transform .4s var(--tb-spring); }
+.tb-menu button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 14px; font-size: 15px; font-weight: 600; color: var(--text); text-align: left; transition: background .15s; }
+.tb-menu button:active { background: rgba(127,127,140,.12); }
+.tb-menu .ico { width: 21px; height: 21px; stroke-width: 1.6; color: var(--text2); }
+.tb-menu .tm-more { margin-top: 2px; padding-top: 9px; padding-bottom: 9px; font-size: 13.5px; color: var(--text2); border-top: 1px solid var(--line); border-radius: 0 0 14px 14px; }
+body.tb-open .tb-scrim { opacity: 1; pointer-events: auto; }
+body.tb-open .tb-menu { opacity: 1; pointer-events: auto; transform: none; }
+body.in-editor .tb-menu, body.in-editor .tb-scrim { display: none; }
+[data-theme="dark"] .tb-menu { box-shadow: 0 16px 40px rgba(0,0,0,.5), 0 0 0 1px var(--line); }
+@media (prefers-reduced-motion: reduce) {
+  .tb-track, .tb-orb, .tab-ic, .tab-plus .ico, .tb-menu { transition-duration: .01s; }
+  .tabbar.dip-a *, .tabbar.dip-b * { animation: none !important; }
+}
 
 /* ---------- Lists (Werkzeuge / Einstellungen) ---------- */
 .group-title { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--text3); font-weight: 700; margin: 24px 6px 8px; }
@@ -428,12 +453,6 @@ html.splashing, html.splashing body { background: var(--bg); }
 .seg { box-shadow: inset 0 1px 3px rgba(0,0,0,.12); }
 .seg button.on { background: var(--card-3d); box-shadow: inset 0 1px 0 rgba(255,255,255,.6), 0 1px 2px rgba(0,0,0,.18), 0 3px 8px -2px rgba(0,0,0,.18); }
 
-/* „+“ und Tab-Leiste */
-.fab { box-shadow: inset 0 1px 0 rgba(255,255,255,.45), inset 0 -3px 0 rgba(0,0,0,.12), 0 0 0 5px var(--bg), 0 6px 12px 5px rgba(255,106,91,.22); }
-.fab:active { box-shadow: inset 0 3px 10px rgba(0,0,0,.2), 0 0 0 5px var(--bg), 0 3px 8px 5px rgba(255,106,91,.3); }
-/* Angedockte Leiste: Schatten nur nach oben */
-.tabbar { box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 -6px 20px -10px rgba(0,0,0,.22); }
-.tab-indicator { box-shadow: inset 0 1px 0 rgba(255,255,255,.45), 0 2px 6px -1px rgba(255,106,91,.25); }
 
 /* ---------- Scanner: Zuschneiden ---------- */
 .crop-wrap { background: #0f1115; color: #fff; }
@@ -677,9 +696,6 @@ svg.layer .titem.rev { animation: titemIn .45s cubic-bezier(.2,.9,.3,1.2) both; 
 .cam-wrap[data-mode="stamp"] .cam-hint, .cam-wrap[data-mode="qr"] .cam-hint { top: 14px; bottom: auto; }
 
 /* ---------- Dateien ---------- */
-.fl-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 4px; }
-.fl-card { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px 6px 14px; border-radius: var(--radius); background: var(--card-3d, var(--card)); box-shadow: var(--depth); font-size: 12.5px; font-weight: 650; text-align: center; line-height: 1.25; animation: fadeUp .45s var(--ease) both; transition: transform .2s var(--spring); }
-.fl-card:active { transform: scale(.96); }
 .fl-count { color: var(--text3); font-weight: 600; }
 .fl-ic { flex: none; width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; background: rgba(52,199,123,.15); color: #34c77b; }
 .fl-ic.id { background: rgba(32,201,201,.15); color: #2ccfcf; }
@@ -944,7 +960,6 @@ body.idv-open .backdrop { z-index: calc(100 + var(--sd, 0) * 2); }
 .sel-all { font-size: 16px; min-width: 92px; text-align: right; white-space: nowrap; }
 body.selecting #files-head { padding-bottom: 14px; }
 body.selecting .fl-cards, body.selecting .fl-actions, body.selecting .fl-fab, body.selecting .section-row { display: none; }
-body.selecting .fab { transform: scale(0); }
 .doc-row.off { opacity: .4; pointer-events: none; }
 .doc-row { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .sel-ck { flex: none; width: 26px; height: 26px; margin-right: 6px; border-radius: 7px; border: 2px solid var(--line2); display: grid; place-items: center; transition: background .2s, border-color .2s, transform .25s var(--spring); }
@@ -952,7 +967,7 @@ body.selecting .fab { transform: scale(0); }
 .doc-row.sel-on { background: var(--accent-soft); border-color: rgba(255,106,91,.45); }
 .doc-row.sel-on .sel-ck { background: var(--accent); border-color: var(--accent); }
 .doc-row.sel-on .sel-ck svg { opacity: 1; transform: none; }
-.sel-bar { position: fixed; left: max(10px, calc(50% - 280px)); right: max(10px, calc(50% - 280px)); bottom: calc(var(--tabbar-h) + var(--bar-pad) + 10px); z-index: 30; display: flex; flex-direction: column; gap: 4px; padding: 8px 6px 6px; border-radius: 24px;
+.sel-bar { position: fixed; left: max(10px, calc(50% - 280px)); right: max(10px, calc(50% - 280px)); bottom: calc(var(--tabbar-h) + var(--bar-pad) + 38px); z-index: 30; display: flex; flex-direction: column; gap: 4px; padding: 8px 6px 6px; border-radius: 24px;
   background: var(--glass); backdrop-filter: blur(24px) saturate(1.7); -webkit-backdrop-filter: blur(24px) saturate(1.7); border: 1px solid var(--line2); box-shadow: 0 18px 44px rgba(0,0,0,.42), 0 2px 8px rgba(0,0,0,.2);
   transform: translate3d(0,140%,0) scale(.94); opacity: 0; pointer-events: none; transition: transform .26s cubic-bezier(.4,0,1,1), opacity .2s; will-change: transform; }
 .sel-bar.on { transform: none; opacity: 1; pointer-events: auto; transition: transform var(--spring-sheet-ms, .45s) var(--spring-sheet, var(--spring)), opacity .2s; }
@@ -3727,3 +3742,57 @@ svg.layer .vpin-pop .vpin { transform-box: fill-box; transform-origin: center; a
 .pin.tv .vl-field { margin-top: 12px; }
 .pin.tv .tv-meter { margin-top: 8px; }
 .pin.tv .tv-warn { font-size: 12px; margin-top: 8px; }
+
+/* ================= v1.109 – Dateien: „Weniger ist mehr“ =================
+   Keine Kacheln, keine Kasten-Schatten: Titel + Linien-Icons, ruhige Filterzeile, eine Pille,
+   Liste mit 1px-Trennlinien. Importe laufen über das „+“ in der Tab-Leiste. */
+.fl-hbtns { gap: 2px; }
+.fl-hb { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; color: var(--text); transition: transform .18s var(--ease), opacity .18s; }
+.fl-hb .ico { width: 22px; height: 22px; stroke-width: 1.6; }
+.fl-hb:active { transform: scale(.88); opacity: .55; }
+#files-head .fl-title { flex: 1; min-width: 0; }
+
+.fl-search { display: flex; align-items: center; gap: 8px; height: 38px; margin: 0 18px 6px; padding: 0 4px 0 12px; border-radius: 12px; background: rgba(127,127,140,.12); color: var(--text2); animation: fadeUp .25s var(--ease) both; }
+.fl-search .ico { width: 18px; height: 18px; stroke-width: 1.7; }
+.fl-search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; font-size: 16px; -webkit-appearance: none; appearance: none; }
+.fl-search input::-webkit-search-cancel-button { display: none; }
+.fl-search button { width: 32px; height: 32px; display: grid; place-items: center; color: var(--text3); }
+
+#files-list .fl-filter { gap: 2px; margin: 0 -16px 10px; padding: 2px 14px 2px; }
+#files-list .ff-chip { height: 30px; padding: 0 11px; border: 0; border-radius: 15px; background: none; box-shadow: none; font-size: 14px; font-weight: 600; color: var(--text3); }
+#files-list .ff-chip.on { background: rgba(127,127,140,.13); color: var(--text); }
+#files-list .ff-chip .ico { width: 13px; height: 13px; }
+#files-list .ff-tag { padding: 0 9px; gap: 7px; }
+#files-list .ff-tag i { width: 9px; height: 9px; box-shadow: none; transition: transform .25s var(--tb-spring); }
+#files-list .ff-tag small { display: none; }
+#files-list .ff-tag.empty { opacity: .35; padding: 0 9px; }
+#files-list .ff-tag.on { background: rgba(127,127,140,.13); color: var(--text); }
+#files-list .ff-tag.on i { background: var(--tc); transform: scale(1.2); }
+#files-list .ff-tag.on span { font-size: 13.5px; }
+
+.fl-pills { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 2px 0 8px; }
+.fl-pill { display: inline-flex; align-items: center; gap: 8px; height: 34px; max-width: 100%; padding: 0 10px 0 12px; border-radius: 17px; border: 1px solid var(--line2); font-size: 13.5px; font-weight: 600; color: var(--text); transition: transform .2s var(--tb-spring), background .15s; }
+.fl-pill span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fl-pill .ico { width: 16px; height: 16px; stroke-width: 1.7; color: var(--text2); flex: none; }
+.fl-pill .ico:last-child { width: 14px; height: 14px; color: var(--text3); }
+.fl-pill:active { transform: scale(.96); background: rgba(127,127,140,.1); }
+.fl-sub { font-size: 13px; font-weight: 650; color: var(--text2); margin: 4px 2px 4px; display: flex; align-items: center; gap: 6px; }
+.fl-sub .fl-count { font-weight: 600; }
+.fl-sub .ff-dot { margin: 0; width: 9px; height: 9px; }
+
+/* Liste: flach, feine Trennlinien */
+#files-list .fl-lines { gap: 0; }
+#files-list .fl-lines > .doc-row { background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none; padding: 11px 0; gap: 13px; transform: none; transition: background .15s, opacity .2s; }
+#files-list .fl-lines > .doc-row:last-child { border-bottom: 0; }
+#files-list .fl-lines > .doc-row:active, #files-list .fl-lines > .doc-row:has(.doc-more:active):active { background: rgba(127,127,140,.07); box-shadow: none; transform: none; }
+#files-list .fl-lines .doc-thumb { width: 40px; height: 52px; border-radius: 6px; box-shadow: 0 0 0 1px var(--line2); }
+#files-list .fl-lines .doc-thumb::after { font-size: 7px; padding: 1px 3px; }
+#files-list .fl-lines .fl-ic { width: 40px; height: 40px; border-radius: 11px; margin: 6px 0; }
+#files-list .fl-lines .fl-ic .ico { width: 24px; height: 24px; stroke-width: 1.6; }
+#files-list .fl-lines .doc-name { font-size: 15px; font-weight: 600; }
+#files-list .fl-lines .doc-meta { font-size: 12.5px; color: var(--text3); margin-top: 3px; }
+#files-list .fl-lines .doc-more .ico { stroke-width: 1.6; }
+#files-list .fl-lines > .doc-row.sel-on { background: var(--accent-soft); }
+#files-list .fl-lines > .doc-row.fk-arm { background: var(--card); border-radius: 14px; transform: scale(1.03); box-shadow: 0 14px 30px rgba(0,0,0,.2), 0 0 0 2px rgba(255,106,91,.4); }
+#files-list .fl-lines > .doc-row:nth-child(n+15) { contain-intrinsic-size: auto 75px; }
+body.selecting .fl-pills, body.selecting .fl-search { display: none; }
