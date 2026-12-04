@@ -34,7 +34,7 @@ export function openPageWheel(api) {
 
   sheet({
     title: 'Gehe zu Seite',
-    html: `<div class="pw no-swipe"><div class="pw-band"></div><div class="pw-list" data-list tabindex="0" role="listbox" aria-label="Seitenzahl">
+    html: `<div class="pw-wheel no-swipe"><div class="pw-band"></div><div class="pw-list" data-list tabindex="0" role="listbox" aria-label="Seitenzahl">
         ${Array.from({ length: n }, (_, i) => `<div class="pw-i" data-i="${i}" role="option">${i + 1}</div>`).join('')}</div>
         <div class="pw-of">von ${n}</div></div>
       <div class="pw-quick"><button class="btn" data-first>Anfang</button><button class="btn" data-last>Ende</button></div>
