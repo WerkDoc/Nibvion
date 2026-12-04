@@ -3829,6 +3829,8 @@ body.selecting .fl-pills, body.selecting .fl-search { display: none; }
 .am-item { position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px; padding: 0; border: 0; background: none; pointer-events: auto; opacity: 0; transform: translate3d(0,0,0) scale(.3);
   transition: transform .5s var(--am-spring) var(--d), opacity .2s var(--ease) var(--d); will-change: transform, opacity; -webkit-tap-highlight-color: transparent; }
 .am-item > * { pointer-events: none; }
+.am-item > .am-pill { pointer-events: auto; }   /* Beschriftung ist mit anklickbar */
+.am-pill::after { content: ''; position: absolute; inset: -6px -4px; }   /* größere Treffer-Fläche */
 .am-layer.open .am-item { opacity: 1; transform: translate3d(var(--x), var(--y), 0) scale(1); }
 .am-layer.open .am-item:active { transform: translate3d(var(--x), var(--y), 0) scale(.9); transition-duration: .12s; transition-delay: 0s; }
 .am-layer.closing .am-item { transition: transform .26s cubic-bezier(.4,0,.6,1) var(--r), opacity .2s var(--ease) var(--r); }
