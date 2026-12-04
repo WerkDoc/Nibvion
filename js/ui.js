@@ -157,6 +157,7 @@ if (window.visualViewport) {
     document.documentElement.style.setProperty('--kb', kb + 'px');
     document.documentElement.style.setProperty('--vvh', Math.round(vv.height) + 'px');
     document.documentElement.classList.toggle('kb-open', kb > 0);
+    if (kb > 0) setTimeout(() => { const a = document.activeElement; if (a && a.closest?.('.sheet')) a.scrollIntoView({ block: 'center' }); }, 60);
   };
   visualViewport.addEventListener('resize', upd);
   visualViewport.addEventListener('scroll', upd);
