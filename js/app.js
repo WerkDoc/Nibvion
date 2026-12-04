@@ -40,7 +40,7 @@ import { saveCard } from './savecard.js';
 import { lockSvg, vaultLock } from './vaultlock.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.110.0';
+export const VERSION = '1.111.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -1744,8 +1744,8 @@ function onlineSheet() {
 }
 
 // ======================= Tabs =======================
-// Plätze in der Leiste: 0 Start · 1 Dateien · 2 „+“ · 3 Werkzeuge · 4 Einstellungen
-const TAB_POS = { home: 0, files: 1, tools: 3, settings: 4 };
+// Plätze in der Leiste: 0 „+“ · 1 Dateien · 2 Start (Mitte) · 3 Werkzeuge · 4 Einstellungen
+const TAB_POS = { files: 1, home: 2, tools: 3, settings: 4 };
 let dipFlip = false;
 // Kreis + Mulde gleiten per CSS (--i); Dip-Keyframes im Wechsel a/b neu starten
 function moveOrb(i) {
@@ -1761,7 +1761,7 @@ function plusMenu(open = !plusOpen(), quiet = false) {
   document.body.classList.toggle('tb-open', open);
   plus.classList.toggle('active', open); plus.setAttribute('aria-expanded', String(open));
   nav.querySelectorAll('.tab[data-tab]').forEach(t => t.classList.toggle('active', !open && t.dataset.tab === document.body.dataset.tab));
-  moveOrb(open ? 2 : TAB_POS[document.body.dataset.tab] ?? 0);
+  moveOrb(open ? 0 : TAB_POS[document.body.dataset.tab] ?? 2);
   if (!quiet) haptic();
 }
 function plusAction(a) {
@@ -1778,7 +1778,7 @@ function switchTab(tab) {
   resetDocScroll();
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.dataset.view === tab));
   document.querySelectorAll('.tab[data-tab]').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
-  moveOrb(TAB_POS[tab] ?? 0);
+  moveOrb(TAB_POS[tab] ?? 2);
   document.body.classList.toggle('tab-home', tab === 'home');
   document.body.dataset.tab = tab;
   if (tab === 'files') renderFiles();
