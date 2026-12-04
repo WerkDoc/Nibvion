@@ -74,8 +74,21 @@ function openFan(anchor, docs, { openDoc, openMore }) {
   scrim.onclick = dismiss; scrim.oncontextmenu = e => e.preventDefault();
   const onKey = e => { if (e.key === 'Escape') live?.close(true); };
   addEventListener('keydown', onKey);
-  const onScroll = () => live?.close(false);
+  const onScroll = () => { if (!state.pressing) live?.close(false); };
   addEventListener('scroll', onScroll, { capture: true, passive: true });
+  // Finger noch unten: Seite darf nicht scrollen (sonst bricht der Browser die Geste ab → Fächer schließt sich)
+  const onTouchMove = e => { if (state.pressing && e.cancelable) e.preventDefault(); };
+  addEventListener('touchmove', onTouchMove, { passive: false });
+  // Sicherheitsnetz: Loslassen/Abbruch irgendwo → Fächer nie im „gedrückt“-Zustand hängen lassen
+  const onEnd = e => {
+    if (e.type === 'pointermove') { if (state.pressing) live?.track(e.clientX, e.clientY); return; }
+    if (!state.pressing) return;
+    state.pressing = false; state.releasedAt = performance.now();
+    if (e.type === 'pointerup') live?.release();
+  };
+  ['pointerup', 'pointercancel', 'pointermove'].forEach(t => addEventListener(t, onEnd, true));
+  // Neuer Fingerkontakt auf dem Fächer = vorherige Geste ist sicher vorbei
+  root.addEventListener('pointerdown', () => { state.pressing = false; state.releasedAt = 0; }, true);
 
   // Highlight beim Ziehen: nächste Karte (nur transform → Compositor)
   const setHover = h => {
@@ -104,6 +117,8 @@ function openFan(anchor, docs, { openDoc, openMore }) {
     close(soft = true) {
       if (!state.open) return; state.open = false; if (live?.state === state) live = null;
       removeEventListener('keydown', onKey); removeEventListener('scroll', onScroll, true);
+      removeEventListener('touchmove', onTouchMove);
+      ['pointerup', 'pointercancel', 'pointermove'].forEach(t => removeEventListener(t, onEnd, true));
       if (!soft || rm) { root.remove(); return; }
       state.anims.forEach(a => a.cancel());
       cards.forEach((c, i) => c.animate([{ transform: tf(pose[i], 1, 1), opacity: 1 }, { transform: tf(pose[i], 0, 0), opacity: 0 }],
