@@ -293,14 +293,18 @@ function bindFolderRows(list, fs) {
       locked: () => isLockedFolder(f.id) && !isOpenFolder(f.id),
       getDocs: () => fanDocs(f, fs),
       openDoc: id => ctx.openDoc(id),
+      openMore: () => openFolder(f.id),
     });
   });
 }
-// Bis zu 4 PDFs: erst direkt im Ordner, dann aus Unterordnern (gesperrte bleiben verborgen)
+// Bis zu 10 Karten (9 neueste + „+X“-Karte bei mehr): erst direkt im Ordner, dann aus Unterordnern (gesperrte bleiben verborgen)
 async function fanDocs(f, fs) {
   const docs = await liveDocs(), t = subtree(fs, f.id);
   const byNew = a => a.sort((x, y) => (y.updated || 0) - (x.updated || 0));
-  return [...byNew(docs.filter(d => d.folder === f.id)), ...byNew(docs.filter(d => d.folder !== f.id && t.has(d.folder)))].slice(0, 4);
+  const all = [...byNew(docs.filter(d => d.folder === f.id)), ...byNew(docs.filter(d => d.folder !== f.id && t.has(d.folder)))];
+  if (all.length <= 10) return all;
+  const out = all.slice(0, 10); out.more = all.length - 9;      // 10. Karte = „+X“ für die übrigen
+  return out;
 }
 
 function filterBar(docs, fs) {
