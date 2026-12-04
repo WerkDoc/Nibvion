@@ -3030,9 +3030,12 @@ canvas.crumbs { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index:
 .fl-row.ff-hold .fl-ic { transform: scale(1.08); }
 .ff-root { position: fixed; inset: 0; z-index: 450; touch-action: none; -webkit-touch-callout: none; }
 .ff-scrim { position: absolute; inset: 0; background: rgba(8,9,11,.34); }
-.ff-card { position: absolute; width: 66px; height: 88px; border-radius: 9px; background: #fff center top / cover no-repeat; border: 0; padding: 0; overflow: hidden;
+.ff-fan { position: absolute; left: 50%; width: 0; height: 88px; }
+.ff-card { position: absolute; left: -33px; top: 0; width: 66px; height: 88px; transition: transform .14s var(--ease); border-radius: 9px; background: #fff center top / cover no-repeat; border: 0; padding: 0; overflow: hidden;
   box-shadow: 0 0 0 .5px rgba(0,0,0,.2), 0 10px 24px rgba(0,0,0,.4); will-change: transform, opacity; -webkit-tap-highlight-color: transparent; }
 .ff-card:active { filter: brightness(.92); }
+.ff-more::before { content: ''; position: absolute; inset: 0; background: rgba(12,13,16,.55); }
+.ff-plus { position: absolute; inset: 0; display: grid; place-items: center; font-size: 17px; font-weight: 750; color: #fff; opacity: .92; }
 .ff-name { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 4px 3px; font-size: 8.5px; line-height: 1.15; font-weight: 650; color: #fff; text-align: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background: linear-gradient(transparent, rgba(0,0,0,.65)); }
 .fl-lock.ff-deny { animation: ffDeny .5s var(--ease); }
 @keyframes ffDeny { 0%,100% { transform: translateX(0) scale(1); } 20% { transform: translateX(-3px) scale(1.18); } 40% { transform: translateX(3px) scale(1.18); } 60% { transform: translateX(-2px); } 80% { transform: translateX(1px); } }
