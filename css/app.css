@@ -3714,3 +3714,6 @@ svg.layer .vpin-pop .vpin { transform-box: fill-box; transform-origin: center; a
 .pw-quick { display: flex; gap: 10px; }
 .pw-quick .btn { flex: 1; padding-top: 9px; padding-bottom: 9px; font-size: 14px; }
 @media (prefers-reduced-motion: reduce) { .ftk, .scrub-flip, .vn-shake { transition: none; animation: none; } }
+
+/* Sheet mit Tastatur: Höhe an den sichtbaren Bereich anpassen, Inhalt bleibt scrollbar */
+.kb-open .sheet { max-height: calc(var(--vvh, 100vh) - 12px); -webkit-overflow-scrolling: touch; }

@@ -155,6 +155,7 @@ if (window.visualViewport) {
     const vv = window.visualViewport;
     const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
     document.documentElement.style.setProperty('--kb', kb + 'px');
+    document.documentElement.style.setProperty('--vvh', Math.round(vv.height) + 'px');
     document.documentElement.classList.toggle('kb-open', kb > 0);
   };
   visualViewport.addEventListener('resize', upd);
