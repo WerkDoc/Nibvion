@@ -29,6 +29,8 @@ export const TAGS = [
 const tagC = id => TAGS.find(t => t.id === id)?.c;
 let tidy = null;       // Aufräumen: null = Standard (zuletzt geändert) | 'date' | 'type'
 let filt = null;       // Filter: null = alle, 'fav' oder Tag-ID
+let q = '';            // einblendbare Suche (Kleinbuchstaben)
+const matchQ = x => !q || String(x.name || '').toLowerCase().includes(q);
 
 let ctx = {};
 let cur = null;        // offener Ordner (id) oder null = Übersicht
@@ -86,9 +88,23 @@ export function initFiles(c) {
   refreshLocks().catch(() => {});
   resumeShake(shakeTidy);
   onLockChange(() => { if (document.body.dataset.tab === 'files') renderFiles(); ctx.renderRecents?.(); ctx.onLock?.(); });
+  // Suchfeld liegt fest im HTML → Listener nur hier einmal registrieren
+  const inp = $('files-q');
+  inp?.addEventListener('input', () => { q = inp.value.trim().toLowerCase(); renderFiles(); });
+  $('files-search')?.querySelector('[data-q-clear]')?.addEventListener('click', () => { haptic(); closeSearch(); });
+}
+function toggleSearch() {
+  const box = $('files-search'); if (!box) return;
+  if (!box.hidden) return closeSearch();
+  haptic(); box.hidden = false; $('files-q').focus();
+}
+function closeSearch() {
+  const box = $('files-search'); if (!box) return;
+  const had = !!q; box.hidden = true; q = ''; $('files-q').value = ''; $('files-q').blur();
+  if (had) renderFiles();
 }
 /** Tab „Dateien“ verlassen → offenen gesperrten Ordner wieder sperren */
-export function leaveFiles() { if (cur) folderChain(cur).forEach(leftFolder); }
+export function leaveFiles() { if (cur) folderChain(cur).forEach(leftFolder); closeSearch(); }
 
 export function openFolder(id, cat = null) { cur = id; curCat = cat; renderFiles(); }
 
@@ -112,23 +128,24 @@ async function renderFilesNow() {
   const sortDocs = a => tidy ? tidySort(a, tidy) : a.sort((x, y) => (y.updated || 0) - (x.updated || 0));
 
   if (!folder) {
-    head.innerHTML = sel ? selHead() : `<h1 class="page-title">Dateien</h1><div class="fl-hbtns"><button class="icon-btn" data-flick aria-label="Schnips-Sortieren">${icon('flick')}</button><button class="icon-btn" data-sel aria-label="Auswählen">${icon('checkSquare')}</button><button class="icon-btn" data-action="search" aria-label="Suchen">${icon('search')}</button></div>`;
+    head.innerHTML = sel ? selHead() : `<h1 class="page-title">Dateien</h1><div class="fl-hbtns"><button class="fl-hb" data-sort aria-label="Sortieren">${icon('layers')}</button><button class="fl-hb" data-sel aria-label="Auswählen">${icon('checkSquare')}</button><button class="fl-hb" data-find aria-label="Suchen">${icon('search')}</button></div>`;
     const ids = new Set(fs.map(f => f.id));
     // Dokumente samt Unterordnern zählen
     const count = id => { const t = subtree(fs, id); return docs.filter(d => t.has(d.folder)).length; };
     const subs = id => childFolders(fs, id).length;
-    if (filt) {
-      // Filter aktiv: passende Dokumente aus allen Ordnern + Ordner mit dieser Farbe
-      const hit = sortDocs(docs.filter(matchFilt));
-      const hitF = filt === 'fav' ? [] : fs.filter(f => f.color === filt);
+    if (filt || q) {
+      // Filter/Suche aktiv: passende Dokumente aus allen Ordnern + passende Ordner
+      const hit = sortDocs(docs.filter(d => matchFilt(d) && matchQ(d)));
+      const hitF = filt === 'fav' ? [] : fs.filter(f => (!filt || f.color === filt) && matchQ(f));
       const t = TAGS.find(x => x.id === filt);
+      const label = q ? 'Treffer' : t ? `<i class="ff-dot" style="background:${t.c}"></i>${t.label}` : 'Favoriten';
       list.innerHTML = `${filterBar(docs, fs)}
-        <div class="section-row"><h2 class="section-title">${t ? `<i class="ff-dot" style="background:${t.c}"></i>${t.label}` : 'Favoriten'} <span class="fl-count">(${hit.length})</span></h2></div>
-        <div class="recent-list">
+        <div class="fl-sub">${label} <span class="fl-count">${hit.length + hitF.length}</span></div>
+        <div class="recent-list fl-lines">
           ${hitF.map(f => folderRow(f, count(f.id), 0, subs(f.id))).join('')}
           ${docRows(hit, hitF.length)}
         </div>
-        ${!hit.length && !hitF.length ? `<div class="empty">${icon('tag')}<b>Nichts markiert</b>Tippe bei einer Datei auf ⋯ → „Farb-Tags“.</div>` : ''}
+        ${!hit.length && !hitF.length ? (q ? `<div class="empty">${icon('search')}<b>Keine Treffer</b>Kein Ordner und keine Datei enthält „${esc(q)}“.</div>` : `<div class="empty">${icon('tag')}<b>Nichts markiert</b>Tippe bei einer Datei auf ⋯ → „Farb-Tags“.</div>`) : ''}
         <div class="bottom-space"></div>`;
       bindFolderRows(list, fs); bindFilter(list);
       shown = hit; bindDocRows(list, hit); bindHead(head);
@@ -138,24 +155,16 @@ async function renderFilesNow() {
     const top = childFolders(fs, null);
     const oldMonths = fs.filter(f => !parentOf(f, fs) && f.type !== 'id' && /\s?20\d{2} · \d{2} \S+$/.test(f.name)).length;
     list.innerHTML = `${filterBar(docs, fs)}
-      <div class="fl-cards">
-        <button class="fl-card" data-c="docs"><span class="qt-ic c-blue">${icon('filePlus')}</span><span>Dokumente importieren</span></button>
-        <button class="fl-card" data-c="imgs"><span class="qt-ic c-teal">${icon('images')}</span><span>Bilder importieren</span></button>
-        <button class="fl-card" data-c="new"><span class="qt-ic c-green">${icon('folderPlus')}</span><span>Ordner erstellen</span></button>
+      <div class="fl-pills">
+        <button class="fl-pill" data-c="inv">${icon('calendar')}<span>Rechnungen nach Monat</span>${icon('chevronRight')}</button>
+        ${oldMonths >= 2 ? `<button class="fl-pill" data-c="grp" aria-label="${oldMonths} Monatsordner in Jahresordner zusammenfassen">${icon('folderMove')}<span>${oldMonths} Monatsordner zusammenfassen</span>${icon('chevronRight')}</button>` : ''}
       </div>
-      ${oldMonths >= 2 ? `<button class="fl-wide fl-group" data-c="grp"><span class="qt-ic c-orange">${icon('folderMove')}</span><span class="fl-wide-t"><b>${oldMonths} Monatsordner zusammenfassen</b><small>In Jahresordner verschieben, z. B. „Ersatzteile 2026“ › „01 Januar“</small></span>${icon('chevronRight')}</button>` : ''}
-      <button class="fl-wide" data-c="inv"><span class="qt-ic c-green">${icon('calendar')}</span><span class="fl-wide-t"><b>Rechnungen nach Monat</b><small>PDFs, Belegfotos oder ZIP importieren – automatisch in Monatsordner</small></span>${icon('chevronRight')}</button>
-      <div class="section-row"><h2 class="section-title">Alle <span class="fl-count">(${docs.length})</span></h2></div>
-      ${tidyBar(loose.length)}
-      <div class="recent-list">
+      <div class="recent-list fl-lines">
         ${top.map((f, i) => folderRow(f, count(f.id), i, subs(f.id))).join('')}
         ${docRows(loose, top.length)}
       </div>
       ${!fs.length && !loose.length ? `<div class="empty">${icon('folder')}<b>Noch nichts hier</b>Importiere Dokumente oder erstelle einen Ordner.</div>` : ''}
       <div class="bottom-space"></div>`;
-    list.querySelector('[data-c="docs"]').onclick = () => ctx.importDocs();
-    list.querySelector('[data-c="imgs"]').onclick = () => ctx.importImages();
-    list.querySelector('[data-c="new"]').onclick = () => newFolderSheet();
     list.querySelector('[data-c="inv"]').onclick = () => { haptic(); ctx.invoices?.(); };
     list.querySelector('[data-c="grp"]')?.addEventListener('click', async () => {
       haptic();
@@ -164,7 +173,7 @@ async function renderFilesNow() {
       await refreshLocks(); renderFiles();
       toast(n ? `${n} Monatsordner in Jahresordner verschoben` : 'Nichts zu verschieben');
     });
-    bindFolderRows(list, fs); bindFilter(list); bindTidy(list);
+    bindFolderRows(list, fs); bindFilter(list);
     shown = loose; bindDocRows(list, loose); bindHead(head);
     return;
   }
@@ -176,8 +185,8 @@ async function renderFilesNow() {
   if (!canSel) sel = null;
   head.innerHTML = sel ? selHead() : `<button class="icon-btn" data-back aria-label="Zurück">${icon('chevronLeft')}</button>
     <h1 class="page-title fl-title">${parentOf(folder, fs) && !cat ? `<small class="fl-crumb">${esc(folderPath(fs, fs.find(x => x.id === parentOf(folder, fs))))}</small>` : ''}${esc(cat ? cat.label : folder.name)}</h1>
-    ${canSel ? `<button class="icon-btn" data-flick aria-label="Schnips-Sortieren">${icon('flick')}</button><button class="icon-btn" data-sel aria-label="Auswählen">${icon('checkSquare')}</button>` : ''}
-    <button class="icon-btn" data-fm aria-label="Mehr">${icon('more')}</button>`;
+    ${canSel ? `<button class="fl-hb" data-sort aria-label="Sortieren">${icon('layers')}</button><button class="fl-hb" data-sel aria-label="Auswählen">${icon('checkSquare')}</button><button class="fl-hb" data-find aria-label="Suchen">${icon('search')}</button>` : ''}
+    <button class="fl-hb" data-fm aria-label="Mehr">${icon('more')}</button>`;
   if (!sel) {
     // Zurück: Kategorie → Ordner → übergeordneter Ordner → Dateien
     head.querySelector('[data-back]').onclick = () => { haptic(); filt = null; if (curCat) curCat = null; else { const was = cur; cur = parentOf(folder, fs); leftFolder(was); } renderFiles(); };
@@ -202,19 +211,18 @@ async function renderFilesNow() {
     return;
   }
 
-  shown = sortDocs((cat ? inF.filter(d => (d.idCat || 'other') === cat.id) : inF).filter(matchFilt));
-  const sub = cat || filt ? [] : childFolders(fs, folder.id);
+  shown = sortDocs((cat ? inF.filter(d => (d.idCat || 'other') === cat.id) : inF).filter(d => matchFilt(d) && matchQ(d)));
+  const sub = cat || filt ? [] : childFolders(fs, folder.id).filter(matchQ);
   const cnt = id => { const t = subtree(fs, id); return docs.filter(d => t.has(d.folder)).length; };
   list.innerHTML = `${inF.some(d => d.tags?.length || d.fav) || filt ? filterBar(inF, []) : ''}
     <div class="fl-actions">
       ${cat ? `<button class="btn primary" data-add>${icon('plus')} ${esc(cat.label)} hinzufügen</button>`
       : `<button class="btn" data-scan>${icon('scan')} Scannen</button><button class="btn" data-imp>${icon('filePlus')} Importieren</button>`}
     </div>
-    ${cat ? '' : tidyBar(shown.length)}
-    <div class="recent-list">${sub.map((f, i) => folderRow(f, cnt(f.id), i, childFolders(fs, f.id).length)).join('')}${docRows(shown, sub.length)}</div>
-    ${!shown.length && !sub.length ? (filt ? `<div class="empty">${icon('tag')}<b>Keine passenden Dateien</b>In diesem Ordner hat keine Datei diesen Filter.</div>` : `<div class="empty">${icon('folder')}<b>Ordner ist leer</b>Scanne oder importiere Dokumente – sie landen direkt hier.</div>`) : ''}
+    <div class="recent-list fl-lines">${sub.map((f, i) => folderRow(f, cnt(f.id), i, childFolders(fs, f.id).length)).join('')}${docRows(shown, sub.length)}</div>
+    ${!shown.length && !sub.length ? (q ? `<div class="empty">${icon('search')}<b>Keine Treffer</b>In diesem Ordner enthält keine Datei „${esc(q)}“.</div>` : filt ? `<div class="empty">${icon('tag')}<b>Keine passenden Dateien</b>In diesem Ordner hat keine Datei diesen Filter.</div>` : `<div class="empty">${icon('folder')}<b>Ordner ist leer</b>Scanne oder importiere Dokumente – sie landen direkt hier.</div>`) : ''}
     <div class="bottom-space"></div>`;
-  bindFilter(list); bindFolderRows(list, fs); bindTidy(list);
+  bindFilter(list); bindFolderRows(list, fs);
   list.querySelector('[data-scan]')?.addEventListener('click', () => ctx.scan());
   list.querySelector('[data-imp]')?.addEventListener('click', () => ctx.importDocs());
   list.querySelector('[data-add]')?.addEventListener('click', () => ctx.captureId(folder, cat));
@@ -222,12 +230,33 @@ async function renderFilesNow() {
 }
 
 // ---------- Aufräumen (Datum / Typ, Federanimation, optional Schütteln) ----------
-function tidyBar(n) {
-  if (n < 2 || sel) return '';
+// „Stapel“-Icon oben: Aufräumen nach Datum/Typ, Schnips-Sortieren, Schütteln
+function sortSheet() {
+  if (sel) return;
+  haptic();
   const m = tidy || 'date';
-  return `<div class="fl-tidy"><button class="tidy-go${tidy ? ' on' : ''}" data-tidy>${icon('wand')}Aufräumen</button>
-    <div class="seg tidy-seg" data-tidy-mode><button data-v="date" class="${m === 'date' ? 'on' : ''}">Datum</button><button data-v="type" class="${m === 'type' ? 'on' : ''}">Typ</button></div>
-    ${shakeSupported() ? `<button class="tidy-shake${shakeEnabled() ? ' on' : ''}" data-shake aria-label="Schütteln zum Aufräumen" aria-pressed="${shakeEnabled()}">${icon('flick')}</button>` : ''}</div>`;
+  const row = (k, ic, c, t, sub, on) => `<button class="row" data-s="${k}"><span class="row-ic ${c}">${icon(ic)}</span><span class="row-main"><span class="row-title">${t}</span><span class="row-sub">${sub}</span></span>${on ? `<span class="row-end">${icon('check')}</span>` : ''}</button>`;
+  sheet({
+    title: 'Sortieren',
+    html: `<div class="menu">
+      ${row('date', 'clock', 'c-blue', 'Neueste zuerst', 'Zuletzt geänderte oben', m === 'date')}
+      ${row('type', 'layers', 'c-violet', 'Nach Typ', 'Rechnungen, Verträge, Scans … gruppiert', m === 'type')}
+      ${row('flick', 'flick', 'c-orange', 'Schnips-Sortieren', 'Dateien per Wisch in Ordner & Farben', false)}
+      ${shakeSupported() ? row('shake', 'flick', 'c-gray', 'Schütteln zum Aufräumen', shakeEnabled() ? 'An – iPhone schütteln räumt auf' : 'Aus', shakeEnabled()) : ''}
+    </div>`,
+    onMount(el, api) {
+      el.querySelectorAll('[data-s]').forEach(b => b.onclick = async () => {
+        const k = b.dataset.s; api.close();
+        if (k === 'flick') return flickMode();
+        if (k === 'shake') {
+          if (shakeEnabled()) { disableShake(); return toast('Schütteln aus'); }
+          const ok = await enableShake(shakeTidy);
+          return toast(ok ? 'iPhone schütteln räumt auf' : 'Bewegungssensor nicht erlaubt', !ok);
+        }
+        doTidy(k);
+      });
+    },
+  });
 }
 async function doTidy(mode) {
   if (sel || document.body.dataset.tab !== 'files') return;
@@ -243,19 +272,6 @@ function shakeTidy() {
   if (document.hidden || document.body.classList.contains('in-editor') || document.querySelector('.sheet, .busy')) return;
   doTidy();
 }
-function bindTidy(list) {
-  let mode = tidy || 'date';
-  list.querySelector('[data-tidy]')?.addEventListener('click', () => doTidy(mode));
-  list.querySelectorAll('[data-tidy-mode] button').forEach(b => b.onclick = () => { mode = b.dataset.v; haptic(); if (tidy) doTidy(mode); else list.querySelectorAll('[data-tidy-mode] button').forEach(x => x.classList.toggle('on', x === b)); });
-  list.querySelector('[data-shake]')?.addEventListener('click', async e => {
-    haptic();
-    if (shakeEnabled()) { disableShake(); e.currentTarget.classList.remove('on'); return toast('Schütteln aus'); }
-    const ok = await enableShake(shakeTidy);
-    e.currentTarget.classList.toggle('on', ok);
-    toast(ok ? 'iPhone schütteln räumt auf' : 'Bewegungssensor nicht erlaubt', !ok);
-  });
-}
-
 function folderRow(f, n, i, subs = 0) {
   const lk = isLockedFolder(f.id), shut = lk && !isOpenFolder(f.id);
   return `<div class="doc-row fl-row${sel ? ' off' : ''}${lk ? ' locked' : ''}${shut ? ' shut' : ''}" data-f="${f.id}" style="animation-delay:${Math.min(i, 8) * 40}ms">
@@ -403,7 +419,8 @@ const selHead = () => `<button class="link-btn sel-cancel" data-cancel>Abbrechen
   <button class="link-btn sel-all" data-all>${shown.length && shown.every(d => sel.has(d.id)) ? 'Keine' : 'Alle auswählen'}</button>`;
 function bindHead(head) {
   head.querySelector('[data-sel]')?.addEventListener('click', () => startSel([]));
-  head.querySelector('[data-flick]')?.addEventListener('click', () => flickMode());
+  head.querySelector('[data-sort]')?.addEventListener('click', () => sortSheet());
+  head.querySelector('[data-find]')?.addEventListener('click', () => toggleSearch());
   head.querySelector('[data-cancel]')?.addEventListener('click', () => { haptic(); endSel(); });
   head.querySelector('[data-all]')?.addEventListener('click', () => {
     const all = shown.length && shown.every(d => sel.has(d.id));
@@ -587,7 +604,7 @@ async function zipMany(docs) {
   });
 }
 
-function newFolderSheet() {
+export function newFolderSheet() {
   sheet({
     title: 'Ordner erstellen',
     html: `<div class="fl-new">
@@ -598,7 +615,10 @@ function newFolderSheet() {
       el.querySelectorAll('[data-t]').forEach(b => b.onclick = async () => {
         api.close();
         const f = await createFolder(b.dataset.t);
-        if (f) { toast(`„${f.name}“ erstellt`); openFolder(f.id); }
+        if (!f) return;
+        toast(`„${f.name}“ erstellt`);
+        if (document.body.dataset.tab !== 'files') ctx.showFiles?.();
+        openFolder(f.id);
       });
     },
   });

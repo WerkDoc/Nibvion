@@ -85,6 +85,7 @@
     <!-- ============ DATEIEN ============ -->
     <section class="view" id="view-files" data-view="files">
       <header class="topbar" id="files-head"><h1 class="page-title">Dateien</h1></header>
+      <div class="fl-search" id="files-search" hidden><i data-icon="search"></i><input type="search" id="files-q" placeholder="In Dateien suchen" autocomplete="off" enterkeyhint="search"><button data-q-clear aria-label="Suche schließen"><i data-icon="x"></i></button></div>
       <div class="scroll" id="files-list"></div>
     </section>
 
@@ -94,16 +95,25 @@
       <div class="scroll" id="settings-list"></div>
     </section>
 
-    <!-- Tab bar -->
-    <nav class="tabbar" id="tabbar">
-      <div class="tab-indicator"></div>
-      <button class="tab active" data-tab="home"><i data-icon="home"></i><span>Start</span></button>
-      <button class="tab" data-tab="files"><i data-icon="folder"></i><span>Dateien</span></button>
-      <span class="tab-gap" aria-hidden="true"></span>
-      <button class="tab" data-tab="tools"><i data-icon="grid"></i><span>Werkzeuge</span></button>
-      <button class="tab" data-tab="settings"><i data-icon="settings"></i><span>Einstellungen</span></button>
+    <!-- Tab bar: schwebender Kreis + konkave Mulde (nur transform-animiert) -->
+    <nav class="tabbar" id="tabbar" style="--i:0">
+      <div class="tb-surface" aria-hidden="true">
+        <div class="tb-track"><i class="tb-fill"></i><svg class="tb-notch" viewBox="0 0 112 200" preserveAspectRatio="xMidYMin slice"><path d="M0 0H17.84A8 8 0 0 1 25.47 5.6A32 32 0 0 0 86.53 5.6A8 8 0 0 1 94.16 0H112V200H0Z"/></svg><i class="tb-fill"></i></div>
+      </div>
+      <div class="tb-orb" aria-hidden="true"><i class="tb-orb-in"></i></div>
+      <button class="tab active" data-tab="home" aria-label="Start"><span class="tab-ic"><i data-icon="home"></i></span></button>
+      <button class="tab" data-tab="files" aria-label="Dateien"><span class="tab-ic"><i data-icon="folder"></i></span></button>
+      <button class="tab tab-plus" data-action="fab" aria-label="Neu" aria-expanded="false"><span class="tab-ic"><i data-icon="plus"></i></span></button>
+      <button class="tab" data-tab="tools" aria-label="Werkzeuge"><span class="tab-ic"><i data-icon="grid"></i></span></button>
+      <button class="tab" data-tab="settings" aria-label="Einstellungen"><span class="tab-ic"><i data-icon="user"></i></span></button>
     </nav>
-    <button class="fab" data-action="fab" aria-label="Neu"><i data-icon="plus"></i></button>
+    <div class="tb-scrim" id="tb-scrim"></div>
+    <div class="tb-menu" id="tb-menu" role="menu" aria-label="Neu">
+      <button role="menuitem" data-tm="import"><i data-icon="filePlus"></i><span>Dokument importieren</span></button>
+      <button role="menuitem" data-tm="scan"><i data-icon="scan"></i><span>Scan / Foto</span></button>
+      <button role="menuitem" data-tm="folder"><i data-icon="folderPlus"></i><span>Neuer Ordner</span></button>
+      <button role="menuitem" data-tm="more" class="tm-more"><i data-icon="more"></i><span>Mehr …</span></button>
+    </div>
 
     <!-- ============ EDITOR ============ -->
     <section id="editor" class="editor" aria-hidden="true">

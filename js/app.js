@@ -33,14 +33,14 @@ import { initPageOrder, duplexSheet, blankTool } from './pageorder.js';
 import { initLayout, spreadSheet, posterSheet } from './layout.js';
 import { isHidden, visibleDocs } from './lock.js';
 import { initPullScan } from './pullscan.js';
-import { initFiles, leaveFiles, endSel, selecting, renderFiles, fileTarget, moveDocSheet, ensureIdFolder, idCat, ID_CATS, tagSheet } from './files.js';
+import { initFiles, leaveFiles, endSel, selecting, renderFiles, fileTarget, newFolderSheet, moveDocSheet, ensureIdFolder, idCat, ID_CATS, tagSheet } from './files.js';
 import { initLinks, linksSheet } from './links.js';
 import { renameSheet } from './titles.js';
 import { saveCard } from './savecard.js';
 import { lockSvg, vaultLock } from './vaultlock.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 
-export const VERSION = '1.108.4';
+export const VERSION = '1.109.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -1744,15 +1744,42 @@ function onlineSheet() {
 }
 
 // ======================= Tabs =======================
-const TABS = ['home', 'files', 'tools', 'settings'];
+// Plätze in der Leiste: 0 Start · 1 Dateien · 2 „+“ · 3 Werkzeuge · 4 Einstellungen
+const TAB_POS = { home: 0, files: 1, tools: 3, settings: 4 };
+let dipFlip = false;
+// Kreis + Mulde gleiten per CSS (--i); Dip-Keyframes im Wechsel a/b neu starten
+function moveOrb(i) {
+  const nav = $('tabbar');
+  if (nav.style.getPropertyValue('--i') === String(i)) return;
+  nav.style.setProperty('--i', i);
+  dipFlip = !dipFlip;
+  nav.classList.toggle('dip-a', dipFlip); nav.classList.toggle('dip-b', !dipFlip);
+}
+const plusOpen = () => document.body.classList.contains('tb-open');
+function plusMenu(open = !plusOpen(), quiet = false) {
+  const nav = $('tabbar'), plus = nav.querySelector('.tab-plus');
+  document.body.classList.toggle('tb-open', open);
+  plus.classList.toggle('active', open); plus.setAttribute('aria-expanded', String(open));
+  nav.querySelectorAll('.tab[data-tab]').forEach(t => t.classList.toggle('active', !open && t.dataset.tab === document.body.dataset.tab));
+  moveOrb(open ? 2 : TAB_POS[document.body.dataset.tab] ?? 0);
+  if (!quiet) haptic();
+}
+function plusAction(a) {
+  plusMenu(false, true);
+  if (a === 'import') importPdfs();
+  if (a === 'scan') { const t = fileTarget(); imageSheet('scan', t ? { target: t } : {}); }
+  if (a === 'folder') newFolderSheet();
+  if (a === 'more') fabSheet();
+}
 function switchTab(tab) {
+  if (plusOpen()) plusMenu(false, true);
   if (selecting()) endSel();
   if (document.body.dataset.tab === 'files' && tab !== 'files') leaveFiles();
   resetDocScroll();
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.dataset.view === tab));
-  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
-  document.querySelector('.tab-indicator').style.transform = `translateX(${(TABS.indexOf(tab) + (TABS.indexOf(tab) >= 2)) * 100}%)`; // Platz 3 = Plus
-  document.body.classList.toggle('tab-home', tab === 'home');   // „+“ nur auf der Startseite
+  document.querySelectorAll('.tab[data-tab]').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
+  moveOrb(TAB_POS[tab] ?? 0);
+  document.body.classList.toggle('tab-home', tab === 'home');
   document.body.dataset.tab = tab;
   if (tab === 'files') renderFiles();
   if (tab === 'settings') renderSettings();
@@ -1813,7 +1840,6 @@ async function init() {
   import('./workflows.js').then(m => m.initWorkflows({ docPicker, docBytes, storeResult, renderRecents, openDoc, onPins: renderQuick })).catch(e => console.warn(e));
   crashCheck();
   renderQuick(); renderTools();
-  document.querySelector('.tab-indicator').style.transform = 'translateX(0)';
   document.body.classList.add('tab-home'); document.body.dataset.tab = 'home';
   initCloud();
   addEventListener('nib-cloud-pulled', () => { renderRecents(); const t = document.body.dataset.tab; if (t === 'files') renderFiles(); if (t === 'settings') renderSettings(); });
@@ -1850,8 +1876,10 @@ async function init() {
   initPageWheel();
   // Zeitreise: Versionen gelöschter Dokumente später im Hintergrund aufräumen
   setTimeout(() => import('./versions.js').then(m => m.sweep()).catch(e => console.warn(e)), 9000);
-  initFiles({ openDoc, docMenu, docBytes, storeResult, onLock: () => hideDocs(isHidden), renderRecents, merge: ids => mergeFlow(ids, { onDone: () => { endSel(); renderRecents(); } }), importDocs: () => importPdfs(), importImages: () => runTool('imgscan'), scan: () => runTool('scan'), captureId: (f, c) => idCapture(f, c), invoices: invoicesTool, radar: docs => radarTool(docs), dupes: docs => dupeFinderTool(docs) });
-  document.querySelectorAll('.tab').forEach(t => t.onclick = () => switchTab(t.dataset.tab));
+  initFiles({ showFiles: () => switchTab('files'), openDoc, docMenu, docBytes, storeResult, onLock: () => hideDocs(isHidden), renderRecents, merge: ids => mergeFlow(ids, { onDone: () => { endSel(); renderRecents(); } }), importDocs: () => importPdfs(), importImages: () => runTool('imgscan'), scan: () => runTool('scan'), captureId: (f, c) => idCapture(f, c), invoices: invoicesTool, radar: docs => radarTool(docs), dupes: docs => dupeFinderTool(docs) });
+  document.querySelectorAll('.tab[data-tab]').forEach(t => t.onclick = () => switchTab(t.dataset.tab));
+  $('tb-scrim').onclick = () => plusMenu(false);
+  $('tb-menu').querySelectorAll('[data-tm]').forEach(b => b.onclick = () => plusAction(b.dataset.tm));
   // Pull-to-Scan: ganz oben in „Dateien“ nach unten ziehen → Scanner (im offenen Ordner mit diesem Ziel)
   initPullScan({
     list: document.getElementById('files-list'), host: document.getElementById('view-files'), icon, haptic,
@@ -1862,7 +1890,7 @@ async function init() {
   document.addEventListener('click', e => {
     const a = e.target.closest('[data-action]')?.dataset.action;
     if (a === 'import') importPdfs();
-    if (a === 'fab') fabSheet();
+    if (a === 'fab') plusMenu();
     if (a === 'ed-thermo') thermoFromViewer();
     if (a === 'go-settings') switchTab('settings');
     if (a === 'search') searchSheet(openDoc);
