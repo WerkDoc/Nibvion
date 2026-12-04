@@ -39,8 +39,9 @@ import { renameSheet } from './titles.js';
 import { saveCard } from './savecard.js';
 import { lockSvg, vaultLock } from './vaultlock.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
+import { arcMenu, closeArc } from './arcmenu.js';
 
-export const VERSION = '1.111.0';
+export const VERSION = '1.112.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -1762,8 +1763,18 @@ function plusMenu(open = !plusOpen(), quiet = false) {
   plus.classList.toggle('active', open); plus.setAttribute('aria-expanded', String(open));
   nav.querySelectorAll('.tab[data-tab]').forEach(t => t.classList.toggle('active', !open && t.dataset.tab === document.body.dataset.tab));
   moveOrb(open ? 0 : TAB_POS[document.body.dataset.tab] ?? 2);
-  if (!quiet) haptic();
+  if (!open) { closeArc(); if (!quiet) haptic(); return; }
+  // Bogen-Fächer nach oben: Mittelpunkt = Kreis über der Mulde (4 px über der Leisten-Oberkante)
+  const r = plus.getBoundingClientRect(), top = nav.getBoundingClientRect().top;
+  arcMenu({ origin: { x: r.left + r.width / 2, y: top - 4 }, items: PLUS_ITEMS, dir: 'up', dim: false })
+    .then(v => { if (plusOpen()) plusMenu(false, true); if (v) plusAction(v); });
 }
+const PLUS_ITEMS = [
+  { value: 'import', label: 'Dokument importieren', icon: 'filePlus', tone: 'coral' },
+  { value: 'scan', label: 'Scan / Foto', icon: 'scan', tone: 'coral' },
+  { value: 'folder', label: 'Neuer Ordner', icon: 'folderPlus', tone: 'ink' },
+  { value: 'more', label: 'Mehr …', icon: 'more', tone: 'ink' },
+];
 function plusAction(a) {
   plusMenu(false, true);
   if (a === 'import') importPdfs();
@@ -1771,7 +1782,21 @@ function plusAction(a) {
   if (a === 'folder') newFolderSheet();
   if (a === 'more') fabSheet();
 }
+// Start oben rechts: „+“ neben der Lupe fächert die Top-4-Werkzeuge nach unten links auf
+const HOME_ITEMS = [
+  { value: 'imgscan', label: 'Bild scannen', icon: 'images', tone: 'coral' },
+  { value: 'mappe', label: 'Bewerbungs-Mappe', icon: 'toc', tone: 'ink' },
+  { value: 'radar', label: 'Rechnungs-Radar', icon: 'radar', tone: 'coral' },
+  { value: 'form', label: 'Formular Auto-Fill', icon: 'form', tone: 'ink' },
+];
+async function homeArc(btn) {
+  if (!btn) return;
+  const r = btn.getBoundingClientRect();
+  const v = await arcMenu({ origin: { x: r.left + r.width / 2, y: r.top + r.height / 2 }, items: HOME_ITEMS, dir: 'down-left', trigger: btn });
+  if (v) runTool(v);
+}
 function switchTab(tab) {
+  closeArc();
   if (plusOpen()) plusMenu(false, true);
   if (selecting()) endSel();
   if (document.body.dataset.tab === 'files' && tab !== 'files') leaveFiles();
@@ -1879,7 +1904,6 @@ async function init() {
   initFiles({ showFiles: () => switchTab('files'), openDoc, docMenu, docBytes, storeResult, onLock: () => hideDocs(isHidden), renderRecents, merge: ids => mergeFlow(ids, { onDone: () => { endSel(); renderRecents(); } }), importDocs: () => importPdfs(), importImages: () => runTool('imgscan'), scan: () => runTool('scan'), captureId: (f, c) => idCapture(f, c), invoices: invoicesTool, radar: docs => radarTool(docs), dupes: docs => dupeFinderTool(docs) });
   document.querySelectorAll('.tab[data-tab]').forEach(t => t.onclick = () => switchTab(t.dataset.tab));
   $('tb-scrim').onclick = () => plusMenu(false);
-  $('tb-menu').querySelectorAll('[data-tm]').forEach(b => b.onclick = () => plusAction(b.dataset.tm));
   // Pull-to-Scan: ganz oben in „Dateien“ nach unten ziehen → Scanner (im offenen Ordner mit diesem Ziel)
   initPullScan({
     list: document.getElementById('files-list'), host: document.getElementById('view-files'), icon, haptic,
@@ -1894,6 +1918,7 @@ async function init() {
     if (a === 'ed-thermo') thermoFromViewer();
     if (a === 'go-settings') switchTab('settings');
     if (a === 'search') searchSheet(openDoc);
+    if (a === 'home-arc') homeArc(e.target.closest('[data-action]'));
     if (a === 'toggle-sort') { settings.set('sort', settings.get('sort') === 'name' ? 'new' : 'name'); renderRecents(); }
     if (a === 'toggle-view') { settings.set('recentView', settings.get('recentView') === 'flow' ? 'list' : 'flow'); haptic(); renderRecents(); }
     if (a === 'toggle-fav') { settings.set('favOnly', !settings.get('favOnly')); haptic(); renderRecents(); }
