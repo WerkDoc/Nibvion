@@ -532,18 +532,24 @@ async function updateThumb() {
 // ======================= Speichern / Undo =======================
 function scheduleSave() {
   // Zeitreise: vor der ersten Änderung seit dem letzten Zwischenstand den bisherigen Stand sichern
-  if (!E.hArmed && E.doc && E.hb) { E.hArmed = true; Ver.save(E.doc.id, E.hb.bytes, E.hb.objs); }
+  // (das eigentliche Schreiben läuft erst verzögert mit dem Speichern – nie direkt nach einem Strich)
+  if (!E.hArmed && E.doc && E.hb) { E.hArmed = true; E.hPend = { id: E.doc.id, ...E.hb }; }
   clearTimeout(E.saveTimer);
-  E.saveTimer = setTimeout(saveNow, 500);
+  E.saveTimer = setTimeout(saveIdle, 500);
 }
+// Nie während einer laufenden Geste (Stift, Radierer, Verschieben …) in die IndexedDB schreiben
+function saveIdle() { if (G) { E.saveTimer = setTimeout(saveIdle, 400); return; } saveNow(); }
+function flushVer() { const h = E.hPend; E.hPend = null; if (h) Ver.save(h.id, h.bytes, h.objs); }
 async function saveNow() {
   clearTimeout(E.saveTimer);
+  flushVer();
   if (!E.doc) return;
   E.doc.objects = E.objects; E.doc.updated = Date.now();
   await db.put('docs', E.doc);
 }
 // Zeitreise: aktuellen Stand als Version sichern (beim Verlassen, im Hintergrund, vor der Zeitreise)
 function verCheckpoint() {
+  flushVer();
   if (!E.doc || !E.hArmed || !E.bytes) return Promise.resolve();
   const objs = JSON.stringify(E.objects);
   E.hb = { bytes: E.bytes, objs }; E.hArmed = false;
@@ -551,6 +557,7 @@ function verCheckpoint() {
 }
 // PDF-Bytes endgültig speichern – vorher den alten Stand, danach den neuen als Version sichern
 async function commitBytes(label) {
+  flushVer();
   const id = E.doc.id;
   try {
     const [f, d] = await Promise.all([db.get('files', id), db.get('docs', id)]);
@@ -567,9 +574,17 @@ function snapshot() {
   E.redo = [];
   updUndoBtns();
 }
+function pushUndo(st) {
+  E.undo.push(st);
+  if (E.undo.length > 80) E.undo.shift();
+  E.redo = [];
+  updUndoBtns();
+}
+// Stift: Undo-Stand wird erst nach dem Strich serialisiert (beim Aufsetzen nur eine flache Kopie der Liste)
+function flushBase(g) { if (g.base) { pushUndo(JSON.stringify(g.base)); g.base = null; } }
 function changed(pages) {
   scheduleSave();
-  (pages ?? E.pages.map((_, i) => i)).forEach(renderLayer);
+  (pages ?? [...live]).forEach(renderLayer);           // ohne Angabe: nur eingehängte Seiten
   updUndoBtns();
 }
 function updUndoBtns() { $('btn-undo').disabled = !E.undo.length; $('btn-redo').disabled = !E.redo.length; }
@@ -601,53 +616,97 @@ async function swapBytes(st, msg) {
 }
 
 // ======================= Seiten-Layout =======================
+// Lange PDFs (1.000+ Seiten): Nur die sichtbaren Seiten ± Puffer haben Leinwand + Zeichen-Ebene im DOM.
+// Alle anderen sind leichte Platzhalter (div in Seitengröße mit „Seite N“) – so bleiben Layout,
+// Stift-Eingabe und Scrollen auch bei sehr vielen Seiten flüssig und der Speicher klein.
 let io, depth;
+const live = new Set();                                   // Seiten mit Canvas + SVG im DOM
+const PUF = () => (safeDoc() || lowMem()) ? 1 : 2;        // Pufferseiten davor/danach
 // Seiten-Leinwände sofort freigeben (iOS) und laufende pdf.js-Renderings abbrechen.
 // drop = false: Seiten bleiben stehen und werden später neu gezeichnet (rerenderVisible).
 function releasePages(drop = true) {
   for (const p of E.pages) { try { p.task?.cancel?.(); } catch {} p.task = null; freeCanvas(p.canvas); p.rs = 0; }
-  if (drop) E.pages = [];
+  if (drop) { E.pages = []; live.clear(); }
 }
 function buildPages() {
   releasePages();
   const wrap = $('ed-pages'); wrap.innerHTML = '';
   wrap.classList.toggle('anim', E.infos.length <= 20);      // Einblend-Animation nur bei kurzen PDFs (iOS-Speicher)
   const sc = $('ed-scroll');
-  const maxW = Math.max(...E.infos.map(i => i.w));
+  let maxW = 0; for (const f of E.infos) if (f.w > maxW) maxW = f.w;
   E.base = Math.max(0.2, (sc.clientWidth - 24) / maxW);
-  io?.disconnect();
-  io = new IntersectionObserver(entries => {
-    entries.forEach(en => {
-      const i = +en.target.dataset.i;
-      if (en.isIntersecting) renderPage(i); else freePage(i);
-    });
-  }, { root: sc, rootMargin: safeDoc() ? '150px 0px' : lowMem() ? '450px 0px' : '900px 0px' });
+  io?.disconnect(); io = null;
+  const frag = document.createDocumentFragment();
   E.pages = E.infos.map((info, i) => {
     const el = document.createElement('div');
     el.className = 'page'; el.dataset.i = i;
-    el.style.animationDelay = Math.min(i, 4) * 60 + 'ms';
-    el.innerHTML = `<div class="ph">Seite ${i + 1}</div><canvas></canvas><div class="page-num">${i + 1}</div>`;
-    const svg = document.createElementNS(NS, 'svg');
-    svg.setAttribute('class', 'layer');
-    svg.setAttribute('viewBox', `0 0 ${info.w} ${info.h}`);
-    el.appendChild(svg);
-    wrap.appendChild(el);
-    svg.addEventListener('pointerdown', e => onDown(e, i));
-    const pg = { el, canvas: el.querySelector('canvas'), svg, rs: 0, task: null };
-    io.observe(el);
-    return pg;
+    if (i < 5) el.style.animationDelay = i * 60 + 'ms';
+    el.innerHTML = `<div class="ph">Seite ${i + 1}</div><div class="page-num">${i + 1}</div>`;
+    frag.appendChild(el);
+    return { el, canvas: null, svg: null, rs: 0, task: null, on: false };
   });
+  wrap.appendChild(frag);
   layoutPages();
-  E.pages.forEach((_, i) => renderLayer(i));
   depth?.observe(E.pages.map(p => p.el));
   sc.scrollTop = 0; sc.scrollLeft = 0;
+  syncPages();
   updPageChip();
 }
+// Seite „einhängen“: Canvas + Zeichen-Ebene anlegen (einmalig) und in den Platzhalter setzen
+function mountPage(i) {
+  const p = E.pages[i]; if (!p || p.on) return;
+  if (!p.svg) {
+    const info = E.infos[i], svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'layer');
+    svg.setAttribute('viewBox', `0 0 ${info.w} ${info.h}`);
+    svg.addEventListener('pointerdown', e => onDown(e, i));
+    p.svg = svg; p.canvas = document.createElement('canvas');
+  }
+  p.el.insertBefore(p.canvas, p.el.querySelector('.page-num'));
+  p.el.appendChild(p.svg);
+  if (p.guides) p.el.appendChild(p.guides);
+  p.on = true; live.add(i);
+  renderLayer(i);
+  if (E.mode === 'edit' || E.mode === 'comment') loadText(i);
+  renderPage(i);
+}
+// Seite „aushängen“: Rendering abbrechen, Leinwand freigeben, nur der leichte Platzhalter bleibt
+function unmountPage(i) {
+  const p = E.pages[i]; if (!p?.on) return;
+  try { p.task?.cancel?.(); } catch {} p.task = null;
+  freeCanvas(p.canvas); p.rs = 0;
+  p.canvas.remove(); p.svg.remove(); p.guides?.remove();
+  p.svg.textContent = '';                                   // wird beim Einhängen neu gezeichnet
+  p.el.querySelector('.scan-fx')?.remove();                 // stoppt auch deren Animationsschleife
+  if (!p.el.querySelector('.ph')) p.el.insertAdjacentHTML('afterbegin', `<div class="ph">Seite ${i + 1}</div>`);
+  p.on = false; live.delete(i);
+}
+// Sichtbarer Bereich per binärer Suche (Seiten liegen untereinander) – kein Durchlauf über alle Seiten
+function visRange() {
+  const n = E.pages.length, sc = $('ed-scroll');
+  const top = sc.scrollTop, bot = top + sc.clientHeight;
+  let lo = 0, hi = n - 1;
+  while (lo < hi) { const m = (lo + hi) >> 1, el = E.pages[m].el; if (el.offsetTop + el.offsetHeight < top) lo = m + 1; else hi = m; }
+  let b = lo; while (b + 1 < n && E.pages[b + 1].el.offsetTop <= bot) b++;
+  return [lo, b];
+}
+function syncPages() {
+  if (!E.pages.length) return;
+  const [a, b] = visRange(), k = PUF();
+  const from = Math.max(0, a - k), to = Math.min(E.pages.length - 1, b + k);
+  // Seiten mit laufender Geste, Messung, Textauswahl oder Auswahl bleiben eingehängt
+  const keep = new Set([G?.page, E.md?.page, E.tsel?.page, E.sel ? byId(E.sel)?.page : undefined]);
+  for (const i of [...live]) if ((i < from || i > to) && !keep.has(i)) unmountPage(i);
+  for (let i = from; i <= to; i++) mountPage(i);
+}
+let syncRaf = 0;
+const syncSoon = () => { if (!syncRaf) syncRaf = requestAnimationFrame(() => { syncRaf = 0; syncPages(); }); };
 
 function layoutPages() {
   const s = scale();
   E.pages.forEach((p, i) => { p.el.style.width = E.infos[i].w * s + 'px'; p.el.style.height = E.infos[i].h * s + 'px'; });
   $('zoom-label').textContent = Math.round(E.zoom * 100) + '%';
+  syncSoon();
 }
 
 // Seiten strikt nacheinander rendern – nie mehrere pdf.js-Renderings gleichzeitig (iOS-Speicher)
@@ -656,7 +715,7 @@ function renderPage(i) {
   const pdf = E.pdf;
   renderChain = renderChain.then(() => {
     if (pdf !== E.pdf) return;
-    const p = E.pages[i]; if (!p) return;
+    const p = E.pages[i]; if (!p?.on) return;                // inzwischen ausgehängt
     const sr = $('ed-scroll').getBoundingClientRect(), r = p.el.getBoundingClientRect();
     if (r.bottom < sr.top - 1000 || r.top > sr.bottom + 1000) return;    // inzwischen weggescrollt
     return renderPageNow(i);
@@ -664,7 +723,7 @@ function renderPage(i) {
   return renderChain;
 }
 async function renderPageNow(i) {
-  const p = E.pages[i], info = E.infos[i]; if (!p || !E.pdf) return;
+  const p = E.pages[i], info = E.infos[i]; if (!p?.on || !E.pdf) return;
   if (E.hidden) return;                                   // Editor liegt unter einer Vollbild-Ansicht
   const dpr = Math.min(safeDoc() ? 1.25 : lowMem() ? 2 : 3, window.devicePixelRatio || 1);
   let rs = scale() * dpr;
@@ -699,6 +758,7 @@ async function renderPageNow(i) {
     await p.task.promise;
     mark(`${S}: gezeichnet, wird angezeigt`);
     p.task = null;
+    if (!p.on) return;                                      // während des Zeichnens ausgehängt → c wird unten freigegeben
     const old = p.canvas; p.el.replaceChild(c, old);
     old.width = old.height = 0;
     p.canvas = c; p.rs = rs; c = null;
@@ -710,31 +770,15 @@ async function renderPageNow(i) {
   }
   finally { clearInterval(beat); if (c) c.width = c.height = 0; }  // abgebrochene Canvas sofort freigeben (iOS)
 }
-function freePage(i, sr = $('ed-scroll').getBoundingClientRect()) {
-  const p = E.pages[i]; if (!p || !p.rs) return;
-  // Nur weit entfernte Seiten freigeben
-  const r = p.el.getBoundingClientRect();
-  const far = lowMem() ? 1200 : 2500;
-  if (r.bottom < sr.top - far || r.top > sr.bottom + far) { freeCanvas(p.canvas); p.rs = 0; }
-}
-// Der IntersectionObserver meldet das Verlassen nur einmal (am Rand des Vorlade-Bereichs) – dann ist die
-// Seite noch nicht „weit weg“. Deshalb beim Scrollen gedrosselt nachprüfen, sonst bleiben alle je
-// gezeichneten Seiten im Speicher (lange PDFs → iOS beendet die App).
-let sweepT = 0;
-function sweepFar() {
-  if (sweepT) return;
-  sweepT = setTimeout(() => {
-    sweepT = 0; if (!E.open) return;
-    const sr = $('ed-scroll').getBoundingClientRect();
-    E.pages.forEach((p, i) => { if (p.rs) freePage(i, sr); });
-  }, 400);
-}
+// Beim Scrollen gedrosselt das Seitenfenster nachziehen (weit entfernte Seiten aushängen = Speicher frei)
+function sweepFar() { syncSoon(); }
 let rerenderT;
 function rerenderVisible() {
   clearTimeout(rerenderT);
   rerenderT = setTimeout(() => {
+    syncPages();
     const sr = $('ed-scroll').getBoundingClientRect();
-    E.pages.forEach((p, i) => { const r = p.el.getBoundingClientRect(); if (r.bottom > sr.top - 900 && r.top < sr.bottom + 900) renderPage(i); });
+    for (const i of live) { const r = E.pages[i].el.getBoundingClientRect(); if (r.bottom > sr.top - 900 && r.top < sr.bottom + 900) renderPage(i); }
   }, 180);
 }
 
@@ -747,15 +791,18 @@ function setZoom(z, cx, cy) {
   const cxC = sc.scrollLeft + px, cyC = sc.scrollTop + py;
   E.zoom = z; layoutPages();
   sc.scrollLeft = cxC * ratio - px; sc.scrollTop = cyC * ratio - py;
-  E.pages.forEach((_, i) => renderLayer(i));
+  for (const i of live) renderLayer(i);
   rerenderVisible(); placeSelMenu();
 }
 
+// Seite in der Bildschirmmitte – binäre Suche statt getBoundingClientRect() über alle Seiten
 function currentPage() {
-  const sr = $('ed-scroll').getBoundingClientRect(); const mid = sr.top + sr.height / 2;
-  let best = 0, bd = 1e9;
-  E.pages.forEach((p, i) => { const r = p.el.getBoundingClientRect(); const d = r.top > mid ? r.top - mid : r.bottom < mid ? mid - r.bottom : 0; if (d < bd) { bd = d; best = i; } });
-  return best;
+  const n = E.pages.length; if (!n) return 0;
+  const sc = $('ed-scroll'), mid = sc.scrollTop + sc.clientHeight / 2;
+  let lo = 0, hi = n - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (E.pages[m].el.offsetTop <= mid) lo = m; else hi = m - 1; }
+  const a = E.pages[lo].el, b = E.pages[lo + 1]?.el, end = a.offsetTop + a.offsetHeight;
+  return b && mid > end && b.offsetTop - mid < mid - end ? lo + 1 : lo;
 }
 function updPageChip() { const c = currentPage(); $('page-label').textContent = `${c + 1} / ${E.pages.length}`; scrubberSync(c); updRing(); pill?.track(c); }
 
@@ -767,8 +814,8 @@ function setMode(mode, first) {
   $('mode-label').textContent = MODES[mode].short || MODES[mode].label;
   E.sel = null; hideSelMenu(); clearTsel(true); stopTts();
   renderToolbar();
-  if (mode === 'edit' || mode === 'comment') E.pages.forEach((_, i) => loadText(i));
-  E.pages.forEach((_, i) => renderLayer(i));
+  if (mode === 'edit' || mode === 'comment') for (const i of live) loadText(i);   // weitere Seiten beim Einhängen
+  for (const i of live) renderLayer(i);
   if (!first) haptic();
   showToolHint();
 }
@@ -781,7 +828,7 @@ function setTool(id) {
   if (E.tool === 'textedit' && was !== 'textedit') E.scanFx = {};
   E.sel = null; hideSelMenu();
   renderToolbar();
-  E.pages.forEach((_, i) => renderLayer(i));
+  for (const i of live) renderLayer(i);
   showToolHint(); haptic();
 }
 function renderToolbar() {
@@ -1089,7 +1136,7 @@ function scanState(i) {
 }
 
 function renderLayer(i) {
-  const p = E.pages[i]; if (!p) return;
+  const p = E.pages[i]; if (!p?.on) return;                // ausgehängt: wird beim Einhängen gezeichnet
   const svg = p.svg; svg.textContent = '';
   if (E.mode === 'edit' && E.tool === 'textedit') {
     const replaced = new Set(E.objects.filter(o => o.srcKey).map(o => o.srcKey));
@@ -1187,13 +1234,13 @@ function onDown(e, i) {
     return begin({ type: 'resize', obj: o, orig: JSON.parse(JSON.stringify(o)), b: bbox(o) });
   }
   if (k === 'ink') {
-    snapshot();
+    const base = E.objects.slice();
     const isM = E.tool === 'marker';
     const o = { id: uid(), type: 'ink', page: i, points: [[x, y]], color: settings.get(isM ? 'markerColor' : 'penColor'), width: settings.get(isM ? 'markerWidth' : 'penWidth'), opacity: isM ? 0.45 : 1 };
     E.objects.push(o);
     const g = drawObj(o, svg);
     e.preventDefault();
-    begin({ type: 'ink', obj: o, paths: g.querySelectorAll('path'), raw: [[x, y]] });
+    begin({ type: 'ink', obj: o, paths: g.querySelectorAll('path'), raw: [[x, y]], base, inv: svg.getScreenCTM()?.inverse() });
     holdArm(e);
     return;
   }
@@ -1235,24 +1282,12 @@ function onDown(e, i) {
 function onMove(e) {
   if (!G) return hoverEraser(e);
   if (e.pointerId !== G.pid) return;
+  if (G.type === 'ink') { inkMove(e); touchLoupe(e); return; }
   const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
   const [x, y] = svgPt(e, G.page);
   const dx = x - G.sx, dy = y - G.sy;
   if (!G.moved && Math.hypot(dx, dy) * scale() > 4) G.moved = true;
   switch (G.type) {
-    case 'ink': {
-      const pts = G.obj.points, minD = 0.8 / scale(), raw = G.raw, smooth = settings.get('inkSmooth') !== false;
-      for (const ev of evs) {
-        const r = svgPt(ev, G.page), rl = raw[raw.length - 1];
-        if (Math.hypot(r[0] - rl[0], r[1] - rl[1]) < minD * 0.5) continue;
-        raw.push(r);
-        const p = smooth ? smoothAt(raw) : r, l = pts[pts.length - 1];       // Handschrift-Glätter
-        if (Math.hypot(p[0] - l[0], p[1] - l[1]) >= minD) pts.push(p);
-      }
-      const d = inkPath(pts); G.paths.forEach(p => p.setAttribute('d', d));
-      if (Math.hypot(e.clientX - G.hold.x, e.clientY - G.hold.y) > 5) holdArm(e);
-      break;
-    }
     case 'press': if (Math.hypot(e.clientX - G.cx, e.clientY - G.cy) > 8) { clearTimeout(G.timer); G = null; } break;
     case 'tsel': tselMove(x, y); e.preventDefault(); break;
     case 'erase': {
@@ -1285,11 +1320,38 @@ function onMove(e) {
   touchLoupe(e);
 }
 
+// Stift-Pfad: nur der laufende Strich auf der aktiven Seite. Die Umrechnung Bildschirm → Seite wird
+// einmal beim Aufsetzen ermittelt (getScreenCTM erzwingt sonst bei jedem Ereignis ein Layout),
+// der Pfad wird höchstens einmal pro Bildschirm-Frame neu gesetzt.
+function inkMove(e) {
+  const g = G;
+  g.inv ||= E.pages[g.page].svg.getScreenCTM()?.inverse();
+  if (!g.inv) return;
+  let evs = e.getCoalescedEvents ? e.getCoalescedEvents() : null;
+  if (!evs?.length) evs = [e];
+  const pts = g.obj.points, sc = scale(), minD = 0.8 / sc, raw = g.raw, smooth = settings.get('inkSmooth') !== false;
+  let r = raw[raw.length - 1];
+  for (const ev of evs) {
+    const q = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(g.inv), rl = raw[raw.length - 1];
+    r = [q.x, q.y];
+    if (Math.hypot(r[0] - rl[0], r[1] - rl[1]) < minD * 0.5) continue;
+    raw.push(r);
+    const p = smooth ? smoothAt(raw) : r, l = pts[pts.length - 1];         // Handschrift-Glätter
+    if (Math.hypot(p[0] - l[0], p[1] - l[1]) >= minD) pts.push(p);
+  }
+  if (!g.moved && Math.hypot(r[0] - g.sx, r[1] - g.sy) * sc > 4) g.moved = true;
+  g.raf ||= requestAnimationFrame(() => {
+    g.raf = 0; if (G !== g) return;
+    const d = inkPath(g.obj.points); g.paths.forEach(p => p.setAttribute('d', d));
+  });
+  if (Math.hypot(e.clientX - g.hold.x, e.clientY - g.hold.y) > 5) holdArm(e);
+}
+
 function onUp(e) {
   activePointers.delete(e.pointerId);
   if (!G || e.pointerId !== G.pid) return;
   const g = G; G = null; tloupe?.hide();
-  clearTimeout(g.hold?.timer);
+  clearTimeout(g.hold?.timer); cancelAnimationFrame(g.raf || 0);
   switch (g.type) {
     case 'shaped': g.anim.then(() => { E.dirtyThumb = true; changed([g.page]); }); break;
     case 'ink': {
@@ -1297,7 +1359,7 @@ function onUp(e) {
       if (g.raw.length > 1 && (rl[0] !== pl[0] || rl[1] !== pl[1])) g.obj.points.push(rl);   // Strichende exakt am Finger
     }
       if (g.obj.points.length < 2 && !g.moved) g.obj.points.push([g.obj.points[0][0] + 0.3, g.obj.points[0][1]]);
-      E.dirtyThumb = true; changed([g.page]); break;
+      flushBase(g); E.dirtyThumb = true; changed([g.page]); break;
     case 'erase': g.dot.remove(); finishErase(g); break;
     case 'drag': g.draft.remove(); finishDrag(g); break;
     case 'move':
@@ -1319,9 +1381,9 @@ function cancelGesture() {
   tloupe?.hide();
   if (!G) return;
   const g = G; G = null;
-  clearTimeout(g.hold?.timer);
+  clearTimeout(g.hold?.timer); cancelAnimationFrame(g.raf || 0);
   if (g.type === 'shaped') g.anim.then(() => { E.dirtyThumb = true; changed([g.page]); });
-  if (g.type === 'ink') { E.objects = E.objects.filter(o => o !== g.obj); E.undo.pop(); renderLayer(g.page); }
+  if (g.type === 'ink') { E.objects = E.objects.filter(o => o !== g.obj); if (g.base) g.base = null; else E.undo.pop(); renderLayer(g.page); }
   if (g.type === 'drag') g.draft.remove();
   if (g.type === 'erase') { g.dot.remove(); const snap = E.undo.pop(); if (g.removed && snap) E.objects = JSON.parse(snap); renderLayer(g.page); }
   if (g.type === 'mdraw') { loupe?.hide(); E.md && (E.md.cur = null); drawDraft(); }
@@ -1347,7 +1409,7 @@ function loupeFrame() {
   const i = g.page, pages = [];
   let rect = null;
   for (const j of [i - 1, i, i + 1]) {
-    const p = E.pages[j]; if (!p) continue;
+    const p = E.pages[j]; if (!p?.on) continue;
     const r = p.el.getBoundingClientRect(); if (j === i) rect = r;
     pages.push({ rect: r, canvas: p.canvas });
   }
@@ -1391,6 +1453,8 @@ function smartShape(g) {
   const shape = recognize(o.points, 18 / sc);
   if (!shape) return;
   // Undo: erst zurück zum freien Strich, dann ganz weg
+  cancelAnimationFrame(g.raf || 0); g.raf = 0;
+  flushBase(g);
   E.undo.push(JSON.stringify(E.objects)); if (E.undo.length > 80) E.undo.shift(); E.redo = [];
   const from = o.points.slice();
   o.points = shape.pts; o.sharp = true; o.shape = shape.kind;
@@ -1752,7 +1816,7 @@ let hov = null;
 function hideHover() { hov?.remove(); hov = null; }
 function hoverEraser(e) {
   if (e.pointerType === 'touch' || kind() !== 'eraser' || !E.pages?.length) return hideHover();
-  const svg = e.target.closest?.('svg.layer'), i = svg ? E.pages.findIndex(p => p.svg === svg) : -1;
+  const svg = e.target.closest?.('svg.layer'), i = svg ? +(svg.parentNode?.dataset.i ?? -1) : -1;
   if (i < 0) return hideHover();
   const [x, y] = svgPt(e, i);
   if (!hov || !hov.isConnected || hov.ownerSVGElement !== svg) { hideHover(); hov = el('circle', { class: 'eraser-dot hover' }, svg); }
@@ -1954,7 +2018,7 @@ export const viewerApi = () => ({
   save: () => saveNow(),
   // Wort unter einem Bildschirmpunkt (Fachbegriff-Erklärer, js/viewerkit.js)
   async wordAtClient(cx, cy) {
-    const i = E.pages.findIndex(p => { const r = p.el.getBoundingClientRect(); return cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom; });
+    const i = [...live].find(j => { const r = E.pages[j].el.getBoundingClientRect(); return cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom; }) ?? -1;   // nur eingehängte (= sichtbare) Seiten
     if (i < 0) return null;
     await loadText(i);
     const r = E.pages[i].el.getBoundingClientRect(), inf = E.infos[i];
@@ -2260,7 +2324,7 @@ function profileFlow() {
     active: E.profKey,
     onPick: k => {
       E.profKey = k; E.tool = 'profile'; E.sel = null; hideSelMenu();
-      renderToolbar(); E.pages.forEach((_, i) => renderLayer(i));
+      renderToolbar(); for (const i of live) renderLayer(i);
       hint(`„${P.chipLabel(k)}“ – tippe auf das Feld`); haptic();
       profFields();                                                   // Felder schon im Hintergrund lesen
     },
@@ -3262,9 +3326,34 @@ async function fixSheet() {
 // ======================= Seiten verwalten =======================
 let pgKey = 0;
 async function pageManager() {
-  let order = E.infos.map((_, i) => ({ i, rot: 0 })), flow = null;
-  const thumbs = [];
-  for (let i = 0; i < E.infos.length; i++) thumbs[i] = await renderThumb(E.pdf, i + 1, 180);
+  let order = E.infos.map((_, i) => ({ i, rot: 0 })), flow = null, root = null, dead = false;
+  // Vorschaubilder erst bei Bedarf (nur für Seiten im sichtbaren Fenster), nacheinander gerendert.
+  // Kleiner LRU-Speicher: bei 1.000+ Seiten liegen nie alle Bilder gleichzeitig im Speicher.
+  const pdf = E.pdf, TH = new Map(), TMAX = 140, queue = [], queued = new Set();
+  let pumping = false;
+  const shown = i => !!root?.querySelector(`[data-ti="${i}"]`);
+  const thumbUrl = i => {
+    const u = TH.get(i);
+    if (u) { TH.delete(i); TH.set(i, u); return u; }
+    if (!queued.has(i)) { queued.add(i); queue.push(i); queueMicrotask(pump); }
+    return '';
+  };
+  const pump = async () => {
+    if (pumping) return; pumping = true;
+    try {
+      while (queue.length && !dead) {
+        const i = queue.shift(); queued.delete(i);
+        if (TH.has(i) || !shown(i)) continue;                 // inzwischen weggescrollt → überspringen
+        let url;
+        try { url = await renderThumb(pdf, i + 1, 180); } catch (e) { console.warn(e); continue; }
+        if (dead || pdf !== E.pdf) break;
+        TH.set(i, url);
+        if (TH.size > TMAX) for (const k of TH.keys()) { if (TH.size <= TMAX * 0.8) break; if (!shown(k)) TH.delete(k); }
+        root.querySelectorAll(`.pg[data-ti="${i}"] .pg-img`).forEach(im => { im.style.backgroundImage = `url(${url})`; });
+        flow?.thumb(i, url);
+      }
+    } finally { pumping = false; }
+  };
   let blank = null;            // Vorlage für neue Seiten am Ende ({ tpl, n, … }) oder null
   sheet({
     title: 'Seiten verwalten',
@@ -3273,8 +3362,9 @@ async function pageManager() {
       <div class="page-grid no-swipe" data-grid></div>
       <div class="pm-flow" data-flow hidden></div>
       <div class="btn-row"><button class="btn" data-blank>${icon('plus')} Leere Seite</button><button class="btn primary" data-ok>${icon('check')} Übernehmen</button></div>`,
-    onClose: () => flow?.destroy(),
+    onClose: () => { dead = true; flow?.destroy(); queue.length = 0; TH.clear(); },
     onMount(el, api) {
+      root = el;
       const grid = el.querySelector('[data-grid]'), flowEl = el.querySelector('[data-flow]');
       let analysis = null;
       el.querySelector('[data-findblank]').onclick = async () => {
@@ -3317,12 +3407,47 @@ async function pageManager() {
           },
         });
       };
+      // ---------- Raster mit Fenster: nur die sichtbaren Zeilen (± Puffer) sind echte Karten ----------
+      // Davor/danach hält ein Innenabstand die Scrollhöhe – bei kurzen PDFs ist das Fenster einfach alles.
+      const sheetEl = el.closest('.sheet') || el, GBUF = 4;
+      let cols = 3, rowH = 0, win = [0, 0];
+      const gridWin = () => {
+        const n = order.length + (blank ? 1 : 0), rows = Math.ceil(n / cols);
+        if (!rowH || grid.hidden) return [0, Math.min(n, 30)];
+        const top = sheetEl.scrollTop - grid.offsetTop, vis = Math.ceil((sheetEl.clientHeight || 800) / rowH);
+        const r0 = Math.max(0, Math.floor(top / rowH) - GBUF), r1 = Math.min(rows, r0 + vis + GBUF * 2 + 1);
+        return [r0 * cols, Math.min(n, r1 * cols)];
+      };
+      const measureGrid = () => {
+        const c = getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length; if (c) cols = c;
+        const a = grid.querySelector('.pg'); if (!a) return;
+        const gap = parseFloat(getComputedStyle(grid).rowGap) || 14;
+        rowH = a.offsetHeight + gap;
+      };
+      let gRaf = 0;
+      const onSheetScroll = () => {
+        if (gRaf || grid.hidden) return;
+        gRaf = requestAnimationFrame(() => {
+          gRaf = 0; if (dead || grid.hidden || grid.querySelector('.pg.lift')) return;
+          const w = gridWin();
+          // erst neu aufbauen, wenn das Fenster spürbar wandert (Puffer zur Hälfte verbraucht)
+          const n = order.length + (blank ? 1 : 0), d = Math.max(Math.abs(w[0] - win[0]), Math.abs(w[1] - win[1]));
+          if (d >= cols * GBUF / 2 || (w[0] === 0) !== (win[0] === 0) || (w[1] >= n) !== (win[1] >= n)) render();
+        });
+      };
+      sheetEl.addEventListener('scroll', onSheetScroll, { passive: true });
       const render = () => {
-        grid.innerHTML = order.map((p, k) => `
-          <div class="pg" data-flip="${p.key ??= ++pgKey}" data-k="${k}"><div class="pg-img" style="background-image:url(${thumbs[p.i]});transform:rotate(${p.rot}deg)"></div>
+        for (const p of order) p.key ??= ++pgKey;                // stabile Schlüssel für alle Seiten (Cover-Flow, FLIP)
+        if (!rowH && order.length) { win = [0, Math.min(order.length, 30)]; }
+        else win = gridWin();
+        const [a, b] = win, n = order.length + (blank ? 1 : 0), rows = Math.ceil(n / cols);
+        grid.style.paddingTop = rowH ? Math.floor(a / cols) * rowH + 'px' : '';
+        grid.style.paddingBottom = rowH ? Math.max(0, rows - Math.ceil(b / cols)) * rowH + 'px' : '';
+        grid.innerHTML = order.slice(a, Math.min(b, order.length)).map((p, j) => { const k = a + j, u = thumbUrl(p.i); return `
+          <div class="pg" data-flip="${p.key}" data-k="${k}" data-ti="${p.i}"><div class="pg-img" style="${u ? `background-image:url(${u});` : ''}transform:rotate(${p.rot}deg)"></div>
           <div class="pg-n">${k + 1}</div>
-          <div class="pg-acts"><button data-l="${k}" ${k ? '' : 'disabled style="opacity:.3"'}>${icon('chevronLeft')}</button><button data-r="${k}">${icon('rotate')}</button><button data-d="${k}">${icon('trash')}</button></div></div>`).join('')
-          + (blank ? `<div class="pg pg-new"><div class="pg-img"><canvas data-newpv></canvas><button class="pg-x" data-unblank aria-label="Entfernen">${icon('x')}</button></div><div class="pg-n">Neu${blank.n > 1 ? ' × ' + blank.n : ''}</div></div>` : '');
+          <div class="pg-acts"><button data-l="${k}" ${k ? '' : 'disabled style="opacity:.3"'}>${icon('chevronLeft')}</button><button data-r="${k}">${icon('rotate')}</button><button data-d="${k}">${icon('trash')}</button></div></div>`; }).join('')
+          + (blank && b >= n ? `<div class="pg pg-new"><div class="pg-img"><canvas data-newpv></canvas><button class="pg-x" data-unblank aria-label="Entfernen">${icon('x')}</button></div><div class="pg-n">Neu${blank.n > 1 ? ' × ' + blank.n : ''}</div></div>` : '');
         grid.querySelectorAll('[data-l]').forEach(b => b.onclick = () => { const k = +b.dataset.l; if (!k) return; [order[k - 1], order[k]] = [order[k], order[k - 1]]; render(); });
         grid.querySelectorAll('[data-r]').forEach(b => b.onclick = () => {
           const p = order[+b.dataset.r], im = b.closest('.pg').querySelector('.pg-img');
@@ -3336,6 +3461,7 @@ async function pageManager() {
         if (pv) import('./paper.js').then(m => m.drawPreview(pv, blank, 90));
         const ub = grid.querySelector('[data-unblank]');
         if (ub) ub.onclick = () => { haptic(); blank = null; render(); };
+        if (!rowH && !grid.hidden && grid.querySelector('.pg')) { measureGrid(); if (rowH && order.length > 30) render(); }
       };
       // Seite entfernen: wegschnippen/verpuffen, übrige Seiten rücken mit Feder nach
       const removeAt = async (k, pg, v) => {
@@ -3382,7 +3508,7 @@ async function pageManager() {
       // ---------- Ansicht: Raster oder Cover-Flow (Wahl wird gemerkt) ----------
       const flowOps = {
         list: () => order,
-        thumb: p => thumbs[p.i],
+        thumb: p => thumbUrl(p.i),
         hi: p => renderThumb(E.pdf, p.i + 1, Math.round(Math.min(900, Math.max(560, 300 * (devicePixelRatio || 1))))),   // scharf auch auf 3×-Displays
         size: p => ({ w: E.infos[p.i].w, h: E.infos[p.i].h }),
         onMove(k, dir) {
@@ -3412,6 +3538,7 @@ async function pageManager() {
           ? 'Wischen zum Blättern · hochschnippen = löschen'
           : 'Seite halten und hochschnippen = löschen';
         if (isFlow) { if (!flow) flow = createPageFlow(flowEl, flowOps); else flow.refresh(flow.cur, true); }
+        else render();                                         // Raster-Fenster passend zur Scroll-Position
       };
       el.querySelectorAll('[data-view] button').forEach(b => b.onclick = () => {
         haptic();
@@ -3484,7 +3611,7 @@ export function initEditor() {
     done: i => { rerenderVisible(); updPageChip(); if (scrubFrom) pill.jumped(scrubFrom, i); scrubFrom = null; },
   });
   depth = scrollDepth(sc);   // Papier-Tiefenschatten beim schnellen Wischen
-  sc.addEventListener('scroll', () => { updPageChip(); sweepFar(); if (E.sel) placeSelMenu(); if (E.tsel && tbar?.classList.contains('show')) placeTselBar(); insp?.reposition(); }, { passive: true });
+  sc.addEventListener('scroll', () => { if (G?.inv) G.inv = null; updPageChip(); sweepFar(); if (E.sel) placeSelMenu(); if (E.tsel && tbar?.classList.contains('show')) placeTselBar(); insp?.reposition(); }, { passive: true });
   sc.addEventListener('contextmenu', e => { if (E.mode === 'view') e.preventDefault(); });
   // Pinch-Zoom
   let pinch = null;
@@ -3530,7 +3657,7 @@ export function initEditor() {
   window.addEventListener('resize', () => {
     if (!E.open) return;
     const maxW = Math.max(...E.infos.map(i => i.w));
-    E.base = Math.max(0.2, (sc.clientWidth - 24) / maxW); layoutPages(); E.pages.forEach((_, i) => renderLayer(i)); rerenderVisible();
+    E.base = Math.max(0.2, (sc.clientWidth - 24) / maxW); layoutPages(); for (const i of live) renderLayer(i); rerenderVisible();
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden && E.open) saveNow().then(verCheckpoint).catch(e => console.warn(e)); });
 }

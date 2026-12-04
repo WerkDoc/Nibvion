@@ -5,14 +5,17 @@
 // der Browser rechnet das ohne JavaScript, auf dem iPhone mit voller Bildrate (120 Hz).
 // Ohne diese Technik (ältere Browser) setzt JavaScript dieselben Werte beim Scrollen.
 // Mittelseite nach oben schnippen = löschen, Tipp auf Nachbarseite springt dorthin.
+// Lange PDFs (1.000+ Seiten): Karten und Filmstreifen sind gefenstert – nur ca. 30 Karten bzw.
+// 50 Mini-Vorschauen rund um die aktuelle Seite sind echte Elemente, der Rest ist ein Abstandhalter
+// mit der passenden Breite (Scroll-Positionen bleiben unverändert).
 //
 // createPageFlow(host, {
 //   list: () => order,                 // [{ i, rot, key }]
-//   thumb: p => url,                   // kleines Vorschaubild (sofort da)
+//   thumb: p => url | '',              // kleines Vorschaubild ('' = wird geladen → api.thumb(i, url))
 //   hi: p => Promise<url>,             // größeres Bild (wird für die Seiten in der Nähe nachgeladen)
 //   size: p => ({ w, h }),             // Seitengröße ohne zusätzliche Drehung
 //   onMove(k, dir), onRotate(k), onCopy(k), onDelete(k) → Promise<boolean>
-// }) → { refresh(k), destroy(), get cur() }
+// }) → { refresh(k), thumb(i, url), destroy(), get cur() }
 
 import { icon } from './icons.js';
 import { haptic } from './ui.js';
@@ -22,6 +25,10 @@ const VIS = 4;          // so viele Seiten links/rechts sind sichtbar
 const D = VIS + 0.5;    // Reichweite der Scroll-Animation (in Seiten)
 const PERSP = 900;
 const NEAR = 9;         // Karten weiter weg werden ausgeblendet (display: none)
+const WIN = 14;         // so viele Karten links/rechts existieren als Element (Fenster)
+const SWIN = 24;        // Filmstreifen: Mini-Vorschauen links/rechts
+const TW = 46;          // Filmstreifen: Breite + Abstand einer Mini-Vorschau (siehe .pgf-th)
+const HIMAX = 10;       // scharfe Bilder im Speicher
 let uid = 0;
 
 const SDA = (() => { try { return CSS.supports('animation-timeline: view()') && CSS.supports('view-timeline-inset: 0px'); } catch { return false; } })();
@@ -49,6 +56,10 @@ export function createPageFlow(host, o) {
   const cards = new Map();       // key → { slot, el, img, num, sh, src, rot, h }
   const hiCache = new Map();     // Seite i → url
   let CH = 280, SP = 120, W = 360, dead = false, cur = 0, lastScroll = 0, kfGen = 0;
+  let ws = 0, we = 0, ss = 0, se = 0;     // Fenster: Karten [ws, we), Filmstreifen [ss, se)
+  const gap = () => { const g = document.createElement('div'); g.style.cssText = 'flex:none;height:100%;pointer-events:none'; return g; };
+  const padL = gap(), padR = gap(), sPadL = gap(), sPadR = gap();
+  track.append(padL, padR);
 
   // ---------- Lage einer Karte im Abstand d (Seiten) zur Mitte ----------
   // Bezogen auf ihren eigenen Platz (Slot). Nachgebildet wird ein gemeinsamer Fluchtpunkt
@@ -128,7 +139,12 @@ ${S} .pgf-sh{animation:pgfs${id}_${g} linear both;animation-timeline:--pgfv}`;
       const c = cards.get(p.key);
       if (hiCache.has(p.i)) { c && setImg(c, hiCache.get(p.i)); continue; }
       hiCache.set(p.i, null);
-      o.hi(p).then(url => { hiCache.set(p.i, url); if (dead) return; o.list().forEach(q => { if (q.i === p.i) { const cc = cards.get(q.key); cc && setImg(cc, url); } }); }).catch(() => hiCache.delete(p.i));
+      o.hi(p).then(url => {
+        hiCache.set(p.i, url); if (dead) return;
+        if (hiCache.size > HIMAX) {                     // älteste scharfe Bilder abseits der Mitte vergessen
+          const near = new Set([list[k - 1]?.i, list[k]?.i, list[k + 1]?.i]);
+          for (const [pi, u] of hiCache) { if (hiCache.size <= HIMAX) break; if (u && !near.has(pi)) hiCache.delete(pi); }
+        } o.list().forEach(q => { if (q.i === p.i) { const cc = cards.get(q.key); cc && setImg(cc, url); } }); }).catch(() => hiCache.delete(p.i));
     }
   };
 
@@ -163,17 +179,18 @@ ${S} .pgf-sh{animation:pgfs${id}_${g} linear both;animation-timeline:--pgfv}`;
     else subEl.textContent = '';
     host.querySelector('[data-a="l"]').disabled = cur <= 0;
     host.querySelector('[data-a="n"]').disabled = cur >= n - 1;
-    list.forEach((q, i) => {
-      const c = cards.get(q.key); if (!c) return;
+    for (let i = ws; i < we; i++) {
+      const q = list[i], c = q && cards.get(q.key); if (!c) continue;
       c.el.classList.toggle('mid', i === cur);
       const near = Math.abs(i - cur) <= NEAR;
       if ((c.el.style.display !== 'none') !== near) c.el.style.display = near ? '' : 'none';
       if (near && !c.src) setImg(c, hiCache.get(q.i) || o.thumb(q));
-    });
-    strip.querySelectorAll('.pgf-th').forEach((b, i) => b.classList.toggle('on', i === cur));
+    }
+    strip.querySelectorAll('.pgf-th').forEach(b => b.classList.toggle('on', +b.dataset.i === cur));
   };
   const centerStrip = () => {
-    const b = strip.children[cur];
+    if (cur < ss || cur >= se) buildStrip(cur);
+    const b = strip.querySelector(`.pgf-th[data-i="${cur}"]`);
     if (b) strip.scrollTo({ left: b.offsetLeft - strip.clientWidth / 2 + b.offsetWidth / 2, behavior: reduced ? 'auto' : 'smooth' });
   };
   let raf = 0, settleT = 0;
@@ -184,22 +201,55 @@ ${S} .pgf-sh{animation:pgfs${id}_${g} linear both;animation-timeline:--pgfv}`;
       raf = 0; if (dead) return;
       const pos = posNow(), n = o.list().length;
       const k = Math.max(0, Math.min(n - 1, Math.round(pos)));
-      if (k !== cur) { cur = k; haptic(); info(); }
+      if (k !== cur) {
+        cur = k; haptic();
+        if ((k < ws + 5 && ws > 0) || (k > we - 6 && we < n)) build(k);   // Fenster mitwandern lassen
+        info();
+      }
       if (!SDA) placeJS(); else order();
     });
-    clearTimeout(settleT); settleT = setTimeout(() => { if (!dead) { centerStrip(); loadHi(); } }, 420);
+    clearTimeout(settleT); settleT = setTimeout(() => {
+      if (dead) return;
+      // Weit geschwungen (außerhalb der Einrast-Punkte des Fensters) → auf die nächste Seite einrasten
+      const pos = posNow(), r = Math.round(pos);
+      if (!drag && Math.abs(pos - r) > 0.02 && !track.querySelector('[data-gone]')) go(r);
+      centerStrip(); loadHi();
+    }, 420);
   };
   sc.addEventListener('scroll', onScroll, { passive: true });
 
   const go = (i, smooth = true) => {
     const n = o.list().length; i = Math.max(0, Math.min(n - 1, i));
+    if (i < ws || i >= we) {
+      // Ziel außerhalb des Fensters (z. B. Filmstreifen bei 1.000+ Seiten): Fenster dorthin legen und
+      // ohne Einrasten direkt springen – sonst rastet der Browser am Fensterrand ein
+      sc.style.scrollSnapType = 'none';
+      build(i); sc.scrollLeft = i * SP;
+      requestAnimationFrame(() => { if (!dead && !track.querySelector('[data-gone]')) sc.style.scrollSnapType = ''; });
+      return;
+    }
     sc.scrollTo({ left: i * SP, behavior: smooth && !reduced ? 'smooth' : 'auto' });
   };
 
-  const buildStrip = () => {
-    strip.innerHTML = o.list().map((p, i) => `<button class="pgf-th" data-i="${i}" aria-label="Seite ${i + 1}"><img alt="" src="${o.thumb(p)}" style="transform:rotate(${p.rot || 0}deg)${(p.rot || 0) % 180 ? ' scale(.72)' : ''}"></button>`).join('');
-    strip.querySelectorAll('.pgf-th').forEach(b => b.onclick = () => { haptic(); go(+b.dataset.i); });
+  const buildStrip = (center = cur) => {
+    const list = o.list(), n = list.length;
+    ss = Math.max(0, center - SWIN); se = Math.min(n, center + SWIN + 1);
+    sPadL.hidden = !ss; sPadL.style.width = Math.max(0, ss * TW - 8) + 'px';
+    sPadR.hidden = se >= n; sPadR.style.width = Math.max(0, (n - se) * TW - 8) + 'px';
+    strip.replaceChildren(sPadL);
+    strip.insertAdjacentHTML('beforeend', list.slice(ss, se).map((p, j) => { const i = ss + j, u = o.thumb(p); return `<button class="pgf-th${i === cur ? ' on' : ''}" data-i="${i}" data-ti="${p.i}" aria-label="Seite ${i + 1}"><img alt=""${u ? ` src="${u}"` : ''} style="transform:rotate(${p.rot || 0}deg)${(p.rot || 0) % 180 ? ' scale(.72)' : ''}"></button>`; }).join(''));
+    strip.appendChild(sPadR);
   };
+  strip.addEventListener('click', e => { const b = e.target.closest('.pgf-th'); if (b) { haptic(); go(+b.dataset.i); } });
+  let sRaf = 0;
+  strip.addEventListener('scroll', () => {
+    if (sRaf) return;
+    sRaf = requestAnimationFrame(() => {
+      sRaf = 0; if (dead) return;
+      const n = o.list().length, c = Math.round((strip.scrollLeft + strip.clientWidth / 2 - 37) / TW);
+      if ((c < ss + 6 && ss > 0) || (c > se - 7 && se < n)) buildStrip(Math.max(0, Math.min(n - 1, c)));
+    });
+  }, { passive: true });
 
   // ---------- Gesten ----------
   // Finger: waagerecht scrollt der Browser selbst. Hochschnippen läuft über Touch-Ereignisse –
@@ -252,7 +302,7 @@ ${S} .pgf-sh{animation:pgfs${id}_${g} linear both;animation-timeline:--pgfv}`;
     if (d.mode || cancel || d.moving) return;
     // Tippen auf eine Nachbarseite → dorthin
     const slot = target?.closest?.('.pgf-slot');
-    const k = slot ? liveSlots().indexOf(slot) : -1;
+    const k = slot ? ws + liveSlots().indexOf(slot) : -1;
     if (k >= 0 && k !== cur) { haptic(); go(k); }
   };
   // Finger
@@ -341,25 +391,30 @@ ${S} .pgf-sh{animation:pgfs${id}_${g} linear both;animation-timeline:--pgfv}`;
   });
 
   // ---------- Aufbau ----------
-  const liveSlots = () => [...track.children].filter(s => !s.dataset.gone);
-  const build = () => {
-    const list = o.list(), keep = new Set();
-    let prev = null;
-    list.forEach((p, i) => {
+  const liveSlots = () => [...track.children].filter(s => s.classList.contains('pgf-slot') && !s.dataset.gone);
+  const build = (center = cur) => {
+    const list = o.list(), n = list.length, keep = new Set();
+    ws = Math.max(0, Math.min(center, n - 1) - WIN); we = Math.min(n, Math.max(0, center) + WIN + 1);
+    padL.style.width = ws * SP + 'px'; padR.style.width = (n - we) * SP + 'px';
+    let prev = padL;
+    for (let i = ws; i < we; i++) {
+      const p = list[i];
+      p.key ??= `f${++uid}`;                        // Sicherheitsnetz: jede Seite braucht einen eigenen Schlüssel
       keep.add(p.key);
       const c = cardFor(p);
       if (c.rot !== p.rot || c.h !== CH) shape(c, p);
-      c.num.textContent = i + 1;
+      c.num.textContent = i + 1; c.pi = p.i; c.slot.dataset.ti = p.i;
       // Reihenfolge herstellen; Plätze, die gerade zusammenschrumpfen, bleiben, wo sie sind
-      let want = prev ? prev.nextSibling : track.firstChild;
+      let want = prev.nextSibling;
       while (want && want.dataset.gone) want = want.nextSibling;
       if (want !== c.slot) track.insertBefore(c.slot, want);
       prev = c.slot;
-    });
+    }
     for (const [key, c] of cards) if (!keep.has(key)) { c.slot.remove(); cards.delete(key); }
+    if (track.lastChild !== padR) track.appendChild(padR);
   };
   const ro = new ResizeObserver(() => {
-    const k = cur; measure(); cards.forEach(c => { c.h = 0; }); build();
+    const k = cur; measure(); cards.forEach(c => { c.h = 0; }); build(k);
     sc.scrollLeft = k * SP; cur = k; info(); if (!SDA) placeJS(); else order();
   });
   ro.observe(root);
@@ -369,14 +424,20 @@ ${S} .pgf-sh{animation:pgfs${id}_${g} linear both;animation-timeline:--pgfv}`;
     /** Nach Änderungen an der Liste neu zeichnen; k = Seite, die in die Mitte soll */
     refresh(k = cur, jump = false) {
       const n = o.list().length;
-      buildStrip(); build();
       k = Math.max(0, Math.min(n - 1, k));
+      buildStrip(k); build(k);
       if (jump || reduced) { sc.scrollLeft = k * SP; cur = k; }
       else { cur = Math.max(0, Math.min(n - 1, Math.round(posNow()))); go(k); }
       info(); if (!SDA) placeJS(); else order();
       centerStrip(); loadHi();
     },
-    destroy() { dead = true; cancelAnimationFrame(raf); clearTimeout(settleT); ro.disconnect(); },
+    /** Vorschaubild einer Seite ist fertig (wird nachgeladen) */
+    thumb(i, url) {
+      if (dead || !url) return;
+      cards.forEach(c => { if (c.pi === i && !c.src && c.el.style.display !== 'none') setImg(c, url); });
+      strip.querySelectorAll(`.pgf-th[data-ti="${i}"] img`).forEach(im => { if (!im.getAttribute('src')) im.src = url; });
+    },
+    destroy() { dead = true; cancelAnimationFrame(raf); cancelAnimationFrame(sRaf); clearTimeout(settleT); ro.disconnect(); cards.clear(); hiCache.clear(); },
     get cur() { return cur; },
   };
   api.refresh(0, true);
