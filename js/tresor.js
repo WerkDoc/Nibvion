@@ -309,7 +309,7 @@ export async function vaultExportFlow({ version, cloud = false, onDone } = {}) {
     html: `<div class="pin pw tv">
       <div class="pin-lock">${lockSvg()}</div>
       <h3 class="pin-t">Tresor-Backup</h3>
-      <p class="pin-s">Alles in einer verschlüsselten Datei: ${sum.docs} Dokument(e)${sum.trashed ? `, ${sum.trashed} im Papierkorb` : ''}, ${sum.folders} Ordner${sum.locked ? ` (${sum.locked} gesperrt)` : ''}, ${sum.sigs} Unterschrift(en)/Stempel, Tags, Quick-Dock & Einstellungen.</p>
+      <p class="pin-s">${sum.docs} Dokument(e)${sum.trashed ? `, ${sum.trashed} im Papierkorb` : ''}, ${sum.folders} Ordner, ${sum.sigs} Unterschrift(en)/Stempel – alles in einer verschlüsselten Datei.</p>
       <span class="vl-field" data-wrap><input class="field" type="password" data-pw placeholder="Backup-Passwort (mind. 8 Zeichen)" autocomplete="new-password"></span>
       <input class="field tv-pw2" type="password" data-pw2 placeholder="Passwort wiederholen" autocomplete="new-password">
       <div class="tv-meter" data-meter><i></i><i></i><i></i><i></i><span></span></div>
@@ -320,7 +320,6 @@ export async function vaultExportFlow({ version, cloud = false, onDone } = {}) {
       const pw = el.querySelector('[data-pw]'), pw2 = el.querySelector('[data-pw2]'), ok = el.querySelector('[data-ok]');
       const wrap = el.querySelector('[data-wrap]'), meter = el.querySelector('[data-meter]'), lk = vaultLock(el);
       let last = 0;
-      setTimeout(() => pw.focus(), 350);
       const upd = () => {
         const v = pw.value, st = strength(v);
         lk.progress(Math.min(1, v.length / 12));
