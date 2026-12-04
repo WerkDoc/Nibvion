@@ -3,6 +3,7 @@ import { aiScan } from './aifx.js';
 import { db, uid } from './db.js';
 import { icon, hydrateIcons } from './icons.js';
 import { sheet, toast, busy, confirmDlg, promptDlg, esc, pickFiles, today, haptic } from './ui.js';
+import { arcMenu, closeArc } from './arcmenu.js';
 import { saveCard } from './savecard.js';
 import { scrollDepth } from './depth.js';
 import { smoothAt } from './inksmooth.js';
@@ -501,6 +502,7 @@ function tocSheet() {
 export async function closeEditorIfOpen() { if (E.open) await closeEditor(); }
 
 async function closeEditor() {
+  closeArc();
   closePlayer();
   await saveSafe(); verCheckpoint();
   if (E.doc) sweepVoice(E.doc.id, E.objects);
@@ -2910,6 +2912,29 @@ async function restoreVersion(v, bytes) {
   finally { busy(false); }
 }
 
+// „•••“ oben rechts: schnelles Bogen-Menü nach unten links – das PDF bleibt sichtbar.
+// „Alle Optionen …“ öffnet das vollständige Menü (moreSheet), damit keine Funktion verloren geht.
+const QUICK_ARC = [
+  { value: 'sign', label: 'Unterschreiben', icon: 'sign', tone: 'coral' },
+  { value: 'date', label: 'Datum-Stempel', icon: 'calendar', tone: 'ink' },
+  { value: 'vaultnote', label: 'Tresor-Vermerk', icon: 'lock', tone: 'coral' },
+  { value: 'flipthrough', label: 'Daumenkino', icon: 'play', tone: 'ink' },
+  { value: 'share', label: 'Teilen / Sichern', icon: 'share', tone: 'coral' },
+];
+async function quickArc(btn) {
+  if (!btn) return moreSheet();
+  const r = btn.getBoundingClientRect();
+  const v = await arcMenu({ origin: { x: r.left + r.width / 2, y: r.top + r.height / 2 }, items: QUICK_ARC, dir: 'down-left', trigger: btn, chip: { value: 'all', label: 'Alle Optionen …' } });
+  if (!v || !E.open) return;
+  const fail = e => { console.error(e); toast('Funktion konnte nicht geladen werden', true); };
+  if (v === 'all') return moreSheet();
+  if (v === 'sign') { if (E.mode !== 'sign') setMode('sign'); return setTool('signature'); }
+  if (v === 'date') { if (E.mode !== 'sign') setMode('sign'); if (E.tool !== 'date') setTool('date'); else showToolHint(); return; }
+  if (v === 'vaultnote') return import('./vaultnote.js').then(m => m.openVaultSheet(viewerApi())).catch(fail);
+  if (v === 'flipthrough') return import('./flipthrough.js').then(m => m.openFlipthrough(viewerApi())).catch(fail);
+  if (v === 'share') return shareSheet().catch(e => { console.error(e); toast('Das hat nicht geklappt', true); });
+}
+
 function moreSheet() {
   sheet({
     title: E.doc.name,
@@ -3644,7 +3669,7 @@ export function initEditor() {
     const a = e.target.closest('[data-action]')?.dataset.action; if (!a || !E.open) return;
     if (a === 'ed-back') closeEditor();
     if (a === 'ed-mode') modeSheet();
-    if (a === 'ed-more') moreSheet();
+    if (a === 'ed-more') quickArc(e.target.closest('[data-action]'));
     if (a === 'ed-tabs') { haptic(); tabs.toggle(); }
     if (a === 'ed-toc') { haptic(); tocSheet(); }
     if (a === 'ed-scrub') { haptic(); if (!toggleScrubber() && E.pages.length < 2) toast('Das PDF hat nur eine Seite'); }

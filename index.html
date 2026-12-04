@@ -45,13 +45,15 @@
             <div class="brand-sub">PDF Tools · Stamp &amp; Edit</div>
           </div>
         </div>
-        <button class="icon-btn" data-action="search" aria-label="Suchen"><i data-icon="search"></i></button>
+        <div class="home-hbtns">
+          <button class="fl-hb" data-action="search" aria-label="Suchen"><i data-icon="search"></i></button>
+          <button class="fl-hb home-plus" data-action="home-arc" aria-label="Werkzeuge" aria-haspopup="menu"><i data-icon="plus"></i></button>
+        </div>
       </header>
 
       <div class="scroll">
         <div class="quick-dock" id="quick-dock"></div>
         <button class="hero" data-action="import">
-          <div class="hero-glow"></div>
           <div class="hero-icon"><i data-icon="filePlus"></i></div>
           <div class="hero-text">
             <div class="hero-title">PDF öffnen</div>
@@ -108,12 +110,6 @@
       <button class="tab" data-tab="settings" aria-label="Einstellungen"><span class="tab-ic"><i data-icon="user"></i></span></button>
     </nav>
     <div class="tb-scrim" id="tb-scrim"></div>
-    <div class="tb-menu" id="tb-menu" role="menu" aria-label="Neu">
-      <button role="menuitem" data-tm="import"><i data-icon="filePlus"></i><span>Dokument importieren</span></button>
-      <button role="menuitem" data-tm="scan"><i data-icon="scan"></i><span>Scan / Foto</span></button>
-      <button role="menuitem" data-tm="folder"><i data-icon="folderPlus"></i><span>Neuer Ordner</span></button>
-      <button role="menuitem" data-tm="more" class="tm-more"><i data-icon="more"></i><span>Mehr …</span></button>
-    </div>
 
     <!-- ============ EDITOR ============ -->
     <section id="editor" class="editor" aria-hidden="true">
