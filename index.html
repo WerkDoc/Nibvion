@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
   <title>Nibvion</title>
   <meta name="description" content="Nibvion – PDF bearbeiten, kommentieren, zeichnen, unterschreiben und stempeln.">
-  <meta name="theme-color" content="#121417">
+  <meta name="theme-color" content="#0f1116">
   <script>
     // Hell/Dunkel sofort setzen: iOS übernimmt die Statusleisten-Farbe (theme-color) beim App-Start
     (function () {
@@ -13,7 +13,7 @@
       try { t = (JSON.parse(localStorage.getItem('nibvion.settings') || '{}').theme) || 'dark'; } catch (e) {}
       var light = t === 'light' || (t === 'system' && window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches);
       document.documentElement.setAttribute('data-theme', light ? 'light' : 'dark');
-      document.querySelector('meta[name=theme-color]').setAttribute('content', light ? '#f3f4f7' : '#121417');
+      document.querySelector('meta[name=theme-color]').setAttribute('content', light ? '#f3f5f8' : '#0f1116');
     })();
   </script>
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -98,7 +98,7 @@
     <!-- Tab bar: schwebender Kreis + konkave Mulde (nur transform-animiert) -->
     <nav class="tabbar" id="tabbar" style="--i:0">
       <div class="tb-surface" aria-hidden="true">
-        <div class="tb-track"><i class="tb-fill"></i><svg class="tb-notch" viewBox="0 0 112 200" preserveAspectRatio="xMidYMin slice"><path d="M0 0H17.84A8 8 0 0 1 25.47 5.6A32 32 0 0 0 86.53 5.6A8 8 0 0 1 94.16 0H112V200H0Z"/></svg><i class="tb-fill"></i></div>
+        <div class="tb-track"><i class="tb-fill"></i><svg class="tb-notch" viewBox="0 -32 112 232" preserveAspectRatio="xMidYMin slice"><defs><path id="tb-edge" d="M-40 0H17.84A8 8 0 0 1 25.47 5.6A32 32 0 0 0 86.53 5.6A8 8 0 0 1 94.16 0H152"/></defs><g class="tb-sh"><use href="#tb-edge" stroke-width="4"/><use href="#tb-edge" stroke-width="8"/><use href="#tb-edge" stroke-width="12"/><use href="#tb-edge" stroke-width="16"/><use href="#tb-edge" stroke-width="20"/><use href="#tb-edge" stroke-width="24"/><use href="#tb-edge" stroke-width="28"/><use href="#tb-edge" stroke-width="32"/><use href="#tb-edge" stroke-width="36"/><use href="#tb-edge" stroke-width="40"/><use href="#tb-edge" stroke-width="44"/><use href="#tb-edge" stroke-width="48"/></g><path d="M0 0H17.84A8 8 0 0 1 25.47 5.6A32 32 0 0 0 86.53 5.6A8 8 0 0 1 94.16 0H112V200H0Z"/></svg><i class="tb-fill"></i></div>
       </div>
       <div class="tb-orb" aria-hidden="true"><i class="tb-orb-in"></i></div>
       <button class="tab active" data-tab="home" aria-label="Start"><span class="tab-ic"><i data-icon="home"></i></span></button>
