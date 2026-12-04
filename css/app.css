@@ -3721,3 +3721,9 @@ svg.layer .vpin-pop .vpin { transform-box: fill-box; transform-origin: center; a
 .kb-open .pin.pw .pin-lock, .kb-open .pin.pw .pin-s, .kb-open .pin.tv .tv-warn { display: none; }
 .kb-open .pin.pw .pin-t { margin-top: 6px; }
 .kb-open .pin.pw .btn-row { margin-top: 10px; }
+
+/* Tresor-Backup: immer kompakt (Schloss klein, Felder früh im Fenster) */
+.pin.tv .pin-lock { width: 44px; height: 44px; border-radius: 14px; }
+.pin.tv .vl-field { margin-top: 12px; }
+.pin.tv .tv-meter { margin-top: 8px; }
+.pin.tv .tv-warn { font-size: 12px; margin-top: 8px; }
