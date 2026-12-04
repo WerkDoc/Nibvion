@@ -25,7 +25,6 @@ import { initVaultNote } from './vaultnote.js';
 import { initFlipthrough } from './flipthrough.js';
 import { initPageWheel } from './pagewheel.js';
 import { initViewerKit } from './viewerkit.js';
-import { initDock, renderDock, pinToDock } from './dock.js';
 import { allowImport, newDupState, sha256Hex, fingerprint } from './dupes.js';
 import { initPageTools, headerFooterSheet, cropSheet } from './pagetools.js';
 import { initIncoming } from './incoming.js';
@@ -41,7 +40,7 @@ import { lockSvg, vaultLock } from './vaultlock.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 import { arcMenu, closeArc } from './arcmenu.js';
 
-export const VERSION = '1.113.2';
+export const VERSION = '1.113.3';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -249,7 +248,6 @@ async function allDocs() {
 let recentFlow = null;
 async function renderRecents() {
   if (document.body.dataset.tab === 'files') renderFiles();   // sonst baut switchTab('files') die Liste frisch auf
-  renderDock();
   const all = await allDocs();
   const favOnly = settings.get('favOnly');
   const docs = favOnly ? all.filter(d => d.fav) : all;
@@ -305,7 +303,6 @@ async function docMenu(d) {
     title: d.name,
     html: `<div class="menu">
       ${[['view', 'Öffnen', 'eye', 'c-blue'], ...(scan ? [['rescan', 'Scan bearbeiten', 'scan', 'c-violet']] : []), ['edit', 'Bearbeiten', 'textEdit', 'c-red'], ['sign', 'Unterschreiben', 'sign', 'c-green'], ['share', 'Teilen', 'share', 'c-teal'],
-        ['dock', 'Im Quick-Dock anpinnen', 'pin', 'c-orange'],
         ['fav', d.fav ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen', d.fav ? 'heartFill' : 'heart', 'c-red'],
         ['move', 'In Ordner verschieben', 'folderMove', 'c-green'],
         ['tags', 'Farb-Tags', 'tag', 'c-orange'],
@@ -339,7 +336,6 @@ async function docMenu(d) {
         if (a === 'crop') return cropSheet(d);
         if (a === 'labelcrop') return labelCropDoc(d);
         if (a === 'thermo') return thermoDoc(d);
-        if (a === 'dock') return pinToDock(d.id);
         if (a === 'blankpages') return blankTool(d);
         if (a === 'spreads') return spreadSheet(d);
         if (a === 'poster') return posterSheet(d);
@@ -1893,7 +1889,6 @@ async function init() {
       busy(false); renderRecents(); return ids;
     },
   });
-  initDock({ openDoc, allDocs });
   initUnitFx();
   initViewerKit();
   initVaultNote();
