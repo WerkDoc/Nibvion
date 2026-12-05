@@ -250,6 +250,7 @@ body.in-editor .tb-scrim { display: none; }
 @keyframes pageIn { from { opacity: 0; transform: translateY(16px) scale(.98); } to { opacity: 1; transform: none; } }
 .page canvas { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 3px; }
 .page .ph { position: absolute; inset: 0; display: grid; place-items: center; color: #b6bac4; font-size: 13px; }
+.page .ph-img { background-size: 100% 100%; background-repeat: no-repeat; border-radius: 3px; }
 .page svg.layer { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; touch-action: pan-x pan-y; }
 .editor.drawing svg.layer { touch-action: none; }
 .page-num { position: absolute; bottom: -22px; left: 0; right: 0; text-align: center; font-size: 11px; color: var(--text3); pointer-events: none; }

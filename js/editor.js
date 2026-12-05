@@ -509,6 +509,7 @@ async function closeEditor() {
   E.ocrGen++; ocrQueue = []; releaseEditOcr(); lens?.close();
   if (E.dirtyThumb) await updateThumb();
   E.open = false;
+  for (const p of E.pages) { try { p.task?.cancel?.(); } catch {} p.task = null; }   // laufende Renderings sofort stoppen
   toggleScrubber(false);
   $('editor').classList.remove('open'); $('editor').setAttribute('aria-hidden', 'true');
   document.body.classList.remove('in-editor');
@@ -517,14 +518,17 @@ async function closeEditor() {
   // Nach der Ausblend-Animation alles freigeben: Seiten-Leinwände, pdf.js-Dokument, PDF-Bytes, Undo-Stapel.
   // Nur wenn inzwischen kein anderes PDF geöffnet wurde (schnelles Schließen → Öffnen).
   const doc = E.doc;
-  setTimeout(() => {
+  const teardown = () => {
     if (E.open || E.doc !== doc) return;
     io?.disconnect(); releasePages(); $('ed-pages').innerHTML = '';
     closePdf(E.pdf); E.pdf = null; scrubberReset(null);
     E.bytes = null; E.hb = null; E.undo = []; E.redo = []; E.formFields = null; E.formFieldsP = null; E.profKey = null;
     E.text = {}; E.words = {}; E.lines = {}; E.ocr = {}; E.needOcr = {}; E.scanFx = {};
-  }, 500);
-  E.onClose && E.onClose();
+  };
+  // Schweres Aufräumen und Neuaufbau der Startliste erst nach der Ausblend-Animation, wenn der Hauptthread frei ist
+  setTimeout(() => { if ('requestIdleCallback' in window) requestIdleCallback(teardown, { timeout: 1500 }); else teardown(); }, 500);
+  const cb = E.onClose;
+  if (cb) setTimeout(() => { if (!E.open) cb(); }, 380);
 }
 
 async function updateThumb() {
@@ -643,7 +647,10 @@ function buildPages() {
     const el = document.createElement('div');
     el.className = 'page'; el.dataset.i = i;
     if (i < 5) el.style.animationDelay = i * 60 + 'ms';
-    el.innerHTML = `<div class="ph">Seite ${i + 1}</div><div class="page-num">${i + 1}</div>`;
+    // Erste Seite: gespeichertes Vorschaubild sofort zeigen, die scharfe Seite wird danach darübergelegt
+    const pre = i === 0 && E.doc?.thumb && /^data:image\//.test(E.doc.thumb);
+    el.innerHTML = `<div class="ph${pre ? ' ph-img' : ''}">${pre ? '' : `Seite ${i + 1}`}</div><div class="page-num">${i + 1}</div>`;
+    if (pre) el.firstChild.style.backgroundImage = `url("${E.doc.thumb}")`;
     frag.appendChild(el);
     return { el, canvas: null, svg: null, rs: 0, task: null, on: false };
   });
@@ -716,7 +723,7 @@ let renderChain = Promise.resolve();
 function renderPage(i) {
   const pdf = E.pdf;
   renderChain = renderChain.then(() => {
-    if (pdf !== E.pdf) return;
+    if (pdf !== E.pdf || !E.open) return;                    // Editor inzwischen geschlossen
     const p = E.pages[i]; if (!p?.on) return;                // inzwischen ausgehängt
     const sr = $('ed-scroll').getBoundingClientRect(), r = p.el.getBoundingClientRect();
     if (r.bottom < sr.top - 1000 || r.top > sr.bottom + 1000) return;    // inzwischen weggescrollt
@@ -742,6 +749,8 @@ async function renderPageNow(i) {
   const mark = t => { step = t; since = Date.now(); crumb(t); };
   try {
     beat = setInterval(() => { const s = Math.round((Date.now() - since) / 1000); if (s >= 1) crumb(`${step} (läuft seit ${s} s)`); }, 1000);
+    if (p.el.querySelector('.ph-img')) await new Promise(r => requestAnimationFrame(() => setTimeout(r, 30)));   // Vorschau erst malen lassen
+    if (!p.on || !E.open || !E.pdf) return;
     mark(`${S}: wird geladen`);
     const page = await E.pdf.getPage(i + 1);
     const vp = page.getViewport({ scale: rs });
