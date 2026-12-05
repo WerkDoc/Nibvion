@@ -18,13 +18,13 @@ export function signaturePad(title = 'Neue Unterschrift') {
         <div class="sheet-title">${esc(title)}</div>
         <button class="link-btn" data-clear>Löschen</button>
       </div>
-      <div class="pad"><canvas></canvas><div class="pad-line"></div><div class="pad-x">×</div><div class="pad-ph">Hier unterschreiben</div></div>
+      <div class="sig-pad"><canvas></canvas><div class="pad-line"></div><div class="pad-x">×</div><div class="pad-ph">Hier unterschreiben</div></div>
       <div class="pad-foot">
         <div class="colors">${INK_COLORS.map((c, i) => `<button class="color ${i ? '' : 'on'}" data-c="${c}" style="background:${c}"></button>`).join('')}</div>
         <button class="btn primary" style="width:auto;padding:14px 26px" data-save>${icon('check')} Übernehmen</button>
       </div>`;
     document.body.appendChild(wrap);
-    const pad = wrap.querySelector('.pad'), cv = pad.querySelector('canvas'), ph = pad.querySelector('.pad-ph');
+    const pad = wrap.querySelector('.sig-pad'), cv = pad.querySelector('canvas'), ph = pad.querySelector('.pad-ph');
     const dpr = Math.min(3, window.devicePixelRatio || 1);
     let ctx, color = INK_COLORS[0], strokes = [], cur = null;
     const size = () => {
