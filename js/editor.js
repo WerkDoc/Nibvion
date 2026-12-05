@@ -135,7 +135,7 @@ async function loadDoc(docId) {
   const meta = await db.get('docs', docId);
   const file = await db.get('files', docId);
   if (!meta || !file) throw new Error('Datei nicht gefunden');
-  closePlayer();
+  closePlayer(); E.closing = false;
   E.doc = meta; E.bytes = file.data; E.objects = meta.objects || [];
   crumb('Datei geladen');
   E.undo = []; E.redo = []; E.sel = null; E.dirtyThumb = false;
@@ -508,7 +508,7 @@ async function closeEditor() {
   if (E.doc) sweepVoice(E.doc.id, E.objects);
   E.ocrGen++; ocrQueue = []; releaseEditOcr(); lens?.close();
   if (E.dirtyThumb) await updateThumb();
-  E.open = false;
+  E.open = false; E.closing = true;
   for (const p of E.pages) { try { p.task?.cancel?.(); } catch {} p.task = null; }   // laufende Renderings sofort stoppen
   toggleScrubber(false);
   $('editor').classList.remove('open'); $('editor').setAttribute('aria-hidden', 'true');
@@ -723,7 +723,7 @@ let renderChain = Promise.resolve();
 function renderPage(i) {
   const pdf = E.pdf;
   renderChain = renderChain.then(() => {
-    if (pdf !== E.pdf || !E.open) return;                    // Editor inzwischen geschlossen
+    if (pdf !== E.pdf || E.closing) return;                  // Editor inzwischen geschlossen
     const p = E.pages[i]; if (!p?.on) return;                // inzwischen ausgehängt
     const sr = $('ed-scroll').getBoundingClientRect(), r = p.el.getBoundingClientRect();
     if (r.bottom < sr.top - 1000 || r.top > sr.bottom + 1000) return;    // inzwischen weggescrollt
@@ -750,7 +750,7 @@ async function renderPageNow(i) {
   try {
     beat = setInterval(() => { const s = Math.round((Date.now() - since) / 1000); if (s >= 1) crumb(`${step} (läuft seit ${s} s)`); }, 1000);
     if (p.el.querySelector('.ph-img')) await new Promise(r => requestAnimationFrame(() => setTimeout(r, 30)));   // Vorschau erst malen lassen
-    if (!p.on || !E.open || !E.pdf) return;
+    if (!p.on || E.closing || !E.pdf) return;
     mark(`${S}: wird geladen`);
     const page = await E.pdf.getPage(i + 1);
     const vp = page.getViewport({ scale: rs });
