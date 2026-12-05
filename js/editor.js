@@ -115,6 +115,10 @@ export async function openEditor(docId, mode = 'view', onClose, page = 0) {
     await loadDoc(docId);
     E.zoom = 1; E.onClose = onClose;
     await loadDocument();
+    // Erste Seite scharf zeichnen, solange „PDF wird geladen“ noch steht – erst dann einfahren.
+    // So gibt es kein Unscharf→Scharf und das Zeichnen konkurriert nicht mit der Einfahr-Animation.
+    // Bei sehr schweren Seiten (große Bilder) höchstens 1,5 s warten, dann übernimmt das Vorschaubild.
+    await Promise.race([E.pages[0]?.ready, new Promise(r => setTimeout(r, 1500))]);
     document.body.classList.add('in-editor');
     $('editor').classList.add('open'); $('editor').setAttribute('aria-hidden', 'false');
     E.open = true;
@@ -510,6 +514,11 @@ async function closeEditor() {
   if (E.dirtyThumb) await updateThumb();
   E.open = false; E.closing = true;
   for (const p of E.pages) { try { p.task?.cancel?.(); } catch {} p.task = null; }   // laufende Renderings sofort stoppen
+  // Startliste aktualisieren, solange der Editor sie noch verdeckt – nicht erst während/nach dem
+  // Ausfahren (sonst springt die sichtbare Liste kurz). Höchstens 200 ms warten.
+  const cb = E.onClose;
+  if (cb) await Promise.race([Promise.resolve().then(cb).catch(e => console.warn(e)), new Promise(r => setTimeout(r, 200))]);
+  if (E.open) return;                                       // inzwischen wieder ein PDF geöffnet
   toggleScrubber(false);
   $('editor').classList.remove('open'); $('editor').setAttribute('aria-hidden', 'true');
   document.body.classList.remove('in-editor');
@@ -525,10 +534,8 @@ async function closeEditor() {
     E.bytes = null; E.hb = null; E.undo = []; E.redo = []; E.formFields = null; E.formFieldsP = null; E.profKey = null;
     E.text = {}; E.words = {}; E.lines = {}; E.ocr = {}; E.needOcr = {}; E.scanFx = {};
   };
-  // Schweres Aufräumen und Neuaufbau der Startliste erst nach der Ausblend-Animation, wenn der Hauptthread frei ist
+  // Schweres Aufräumen erst nach der Ausblend-Animation, wenn der Hauptthread frei ist
   setTimeout(() => { if ('requestIdleCallback' in window) requestIdleCallback(teardown, { timeout: 1500 }); else teardown(); }, 500);
-  const cb = E.onClose;
-  if (cb) setTimeout(() => { if (!E.open) cb(); }, 380);
 }
 
 async function updateThumb() {
@@ -677,7 +684,7 @@ function mountPage(i) {
   p.on = true; live.add(i);
   renderLayer(i);
   if (E.mode === 'edit' || E.mode === 'comment') loadText(i);
-  renderPage(i);
+  p.ready = renderPage(i);
 }
 // Seite „aushängen“: Rendering abbrechen, Leinwand freigeben, nur der leichte Platzhalter bleibt
 function unmountPage(i) {
@@ -749,7 +756,6 @@ async function renderPageNow(i) {
   const mark = t => { step = t; since = Date.now(); crumb(t); };
   try {
     beat = setInterval(() => { const s = Math.round((Date.now() - since) / 1000); if (s >= 1) crumb(`${step} (läuft seit ${s} s)`); }, 1000);
-    if (p.el.querySelector('.ph-img')) await new Promise(r => requestAnimationFrame(() => setTimeout(r, 30)));   // Vorschau erst malen lassen
     if (!p.on || E.closing || !E.pdf) return;
     mark(`${S}: wird geladen`);
     const page = await E.pdf.getPage(i + 1);

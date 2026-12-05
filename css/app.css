@@ -3864,6 +3864,7 @@ body.selecting .fl-pills, body.selecting .fl-search { display: none; }
 
 
 #recent-list:not(.flow) { gap: 0; }
+#recent-list.calm > .doc-row { animation: none; }
 #recent-list:not(.flow) > .doc-row { background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none; padding: 11px 0; gap: 13px; transform: none; transition: background .15s, opacity .2s; }
 #recent-list:not(.flow) > .doc-row:last-child { border-bottom: 0; }
 #recent-list:not(.flow) > .doc-row:active, #recent-list:not(.flow) > .doc-row:has(.doc-more:active):active { background: rgba(127,127,140,.07); box-shadow: none; transform: none; }
