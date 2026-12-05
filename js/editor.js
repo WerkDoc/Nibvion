@@ -2022,6 +2022,7 @@ export const viewerApi = () => ({
   doc: () => E.doc,
   pdf: () => E.pdf,
   bytes: () => E.bytes,
+  exportBytes: () => exportBytes(),          // mit eingebrannten Anmerkungen (Treffer-Seiten-Extraktor)
   // Seite mit „Zurück zur Lesestelle“-Pille ansteuern (Seiten-Wählrad, js/pagewheel.js)
   leapTo: i => leap(i, () => jumpTo(i)),
   // Neue PDF-Bytes übernehmen (z. B. Tresor-Vermerk in den Metadaten) – Seiten und Änderungen bleiben erhalten

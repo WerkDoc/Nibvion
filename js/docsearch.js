@@ -26,10 +26,12 @@ export function openDocSearch(api) {
       <button class="fz-b" data-next aria-label="Nächster Treffer">${icon('chevronDown')}</button>
       <button class="fz-b" data-x aria-label="Schließen">${icon('x')}</button>
     </div>
-    <div class="fz-info" data-info></div>`;
+    <div class="fz-info" data-info></div>
+    <div class="fz-act" data-act><button class="fz-pill" data-pdf>${icon('split')}<span data-pl></span></button></div>`;
   host.appendChild(bar);
   requestAnimationFrame(() => bar.classList.add('show'));
   const inp = bar.querySelector('[data-q]'), info = bar.querySelector('[data-info]'), fzBtn = bar.querySelector('[data-fz]');
+  const act = bar.querySelector('[data-act]'), pill = bar.querySelector('[data-pdf]'), pillTxt = bar.querySelector('[data-pl]');
   let fuzzy = store.get(), gen = 0, hits = [], idx = -1, active = null, noText = 0, scanned = 0, t = 0;
   const data = [];                       // je Seite: { str, ranges:[{s,e,item}] }
   const layers = new Map();
@@ -87,7 +89,7 @@ export function openDocSearch(api) {
 
   function label() {
     const q = inp.value.trim();
-    if (!q) { info.textContent = ''; info.classList.remove('show'); return; }
+    if (!q) { info.textContent = ''; info.classList.remove('show'); act.classList.remove('show'); return; }
     const n = hits.length, ex = hits.filter(h => h.exact).length;
     let s = scanned < api.count() ? `Suche … ${Math.round(scanned / api.count() * 100)} %` : '';
     if (n) {
@@ -95,8 +97,13 @@ export function openDocSearch(api) {
       s = `${idx + 1} von ${n}` + (h ? ` · Seite ${h.page + 1}` : '') + (n - ex ? ` · ${ex} exakt, ${n - ex} ähnlich` : '') + (scanned < api.count() ? ' · Suche läuft …' : '');
       if (h && !h.exact) s += ` · gefunden: „${h.text}“`;
     } else if (!s) s = 'Nichts gefunden' + (fuzzy ? '' : ' – „≈“ einschalten für ähnliche Treffer');
-    if (noText && scanned >= api.count()) s += ` · ${noText} Seite${noText > 1 ? 'n' : ''} ohne Text (Scan) – zuerst per OCR lesbar machen`;
+    const done = scanned >= api.count(), np = n && done ? new Set(hits.map(h => h.page)).size : 0;
+    if (np) s += ` · ${n} Treffer auf ${np} Seite${np > 1 ? 'n' : ''}`;
+    if (noText && done) s += ` · ${noText} Seite${noText > 1 ? 'n' : ''} ohne Text (Scan) – zuerst per OCR lesbar machen`;
     info.textContent = s; info.classList.add('show');
+    // „9 Treffer-Seiten als PDF“ – sobald die Suche durch ist
+    if (np) pillTxt.textContent = `${np} Treffer-Seite${np > 1 ? 'n' : ''} als PDF`;
+    act.classList.toggle('show', !!np);
   }
 
   function activate(k, fly = true) {
@@ -156,6 +163,11 @@ export function openDocSearch(api) {
   bar.querySelector('[data-next]').onclick = () => step(1);
   bar.querySelector('[data-prev]').onclick = () => step(-1);
   bar.querySelector('[data-x]').onclick = () => close();
+  pill.onclick = () => {
+    if (!hits.length || scanned < api.count()) return;
+    haptic(); inp.blur();
+    import('./hitpages.js').then(m => m.fromViewer(api, inp.value.trim(), hits.slice())).catch(e => { console.error(e); });
+  };
   fzBtn.onclick = () => { fuzzy = !fuzzy; store.set(fuzzy); fzBtn.classList.toggle('on', fuzzy); haptic(); run(); };
 
   function close() {
