@@ -13,12 +13,36 @@
 import { esc } from './ui.js';
 import { reducedMotion, springFrames } from './fx.js';
 import { commitMove, undoToast } from './flick.js';
+import { moveToTrash, restoreFromTrash } from './trash.js';
 
 const BUF = 24;                                   // Einzugsbereich rund um die Ordnerzeile
 const W = 220, H = 52, LIFT = -40, EDGE = 8;      // Pille: Größe, Abstand über dem Finger, Rand
 // Verfolgungs-Feder: leicht unterdämpft → weiches Nachziehen mit Hauch von Überschwingen
 const FOLLOW = { k: 260, z: 0.78 }, TURN = { k: 170, z: 0.6 }, SIZE = { k: 300, z: 0.55 };
 const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+const DEL_R = 28, DEL_PULL = 36;                  // Lösch-Zone: Radius (56 px) + Einzugsbereich
+const vib = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch {} };
+
+// Rote Lösch-Zone unten mittig (Drag-to-Delete). Äußere Hülle steht fest (Koordinaten einmal messen),
+// innen wird nur transform/opacity animiert: Hereinfedern, Magnet-Vergrößerung, Puls.
+function deleteZone(rm) {
+  const el = document.createElement('div');
+  el.className = 'mg-del'; el.setAttribute('aria-hidden', 'true');
+  el.innerHTML = `<div class="mg-del-b"><div class="mg-del-c"><svg viewBox="0 0 24 24" class="mg-del-x"><path d="M7 7l10 10M17 7L7 17"/></svg></div></div>`;
+  document.body.appendChild(el);
+  const r = el.getBoundingClientRect();           // einmalig beim Drag-Start
+  if (rm) el.classList.add('show');
+  else requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('show')));
+  let gone = false;
+  return {
+    el, x: r.left + r.width / 2, y: r.top + r.height / 2,
+    hot(on) { el.classList.toggle('hot', on); },
+    hide(delay = 0) {
+      if (gone) return; gone = true;
+      setTimeout(() => { el.classList.remove('show', 'hot'); setTimeout(() => el.remove(), rm ? 0 : 520); }, delay);
+    },
+  };
+}
 
 function cacheTargets(rows) {
   const vh = innerHeight, out = [];
@@ -61,16 +85,32 @@ export function magnetDrag(row, doc, touch, { rows, onDone }) {
     document.body.classList.add('mg-drag');
     row.classList.add('mg-src');
     const inner = card.firstElementChild;
+    const zone = deleteZone(rm);
+    let del = false;
 
     // Zustand der Federn: Position, Drehung, Größe (+ Geschwindigkeiten)
     const S = { x: home.x, y: home.y, vx: 0, vy: 0, r: 0, vr: 0, s: 0.97, vs: 0 };
     let fx = touch.clientX, fy = touch.clientY, hit = null, raf = 0, done = false, last = 0;
     const t0 = performance.now();
 
+    const rawGoal = () => [clamp(fx, W / 2 + EDGE, innerWidth - W / 2 - EDGE), Math.max(H / 2 + EDGE, fy + LIFT)];
     const goal = () => {
-      let gx = clamp(fx, W / 2 + EDGE, innerWidth - W / 2 - EDGE), gy = Math.max(H / 2 + EDGE, fy + LIFT);
+      let [gx, gy] = rawGoal();
+      // Magnet-Sog: Pille rückt mittig knapp über den Kreis (das „×“ bleibt sichtbar)
+      if (del) { gx += (zone.x - gx) * 0.55; gy += (zone.y - DEL_R - H / 2 - 10 - gy) * 0.6; return [gx, gy]; }
       if (hit && gy + H / 2 > hit.icT) gx = Math.min(innerWidth - W / 2 - EDGE, Math.max(gx, hit.icR + 12 + W / 2));   // Icon frei lassen
       return [gx, gy];
+    };
+    // Nähe zur Lösch-Zone: kürzester Abstand vom Pillen-Rand zum Kreis (mit gecachten Koordinaten)
+    const nearDel = () => {
+      const [gx, gy] = rawGoal();
+      const dx = Math.max(0, Math.abs(gx - zone.x) - W / 2), dy = Math.max(0, Math.abs(gy - zone.y) - H / 2);
+      return Math.hypot(dx, dy) < DEL_R + DEL_PULL;
+    };
+    const setDel = on => {
+      if (on === del) return;
+      del = on; zone.hot(on); card.classList.toggle('del', on);
+      if (on) vib(12);
     };
     const render = () => { card.style.transform = tf(S.x, S.y, S.r, S.s); };
     const tick = now => {
@@ -81,11 +121,11 @@ export function magnetDrag(row, doc, touch, { rows, onDone }) {
       [S.x, S.vx] = step(S.x, S.vx, gx, FOLLOW, dt);
       [S.y, S.vy] = step(S.y, S.vy, gy, FOLLOW, dt);
       // Neigung aus der Bewegung (wie ein Blatt in der Hand) + Lehne zum Ordner
-      const tr = clamp(S.vx * 0.011, -11, 11) + (hit ? -3 : 0);
+      const tr = clamp(S.vx * 0.011, -11, 11) + (hit ? -3 : 0) + (del ? clamp((zone.x - S.x) * 0.05, -6, 6) : 0);   // neigt sich zur Mitte
       [S.r, S.vr] = step(S.r, S.vr, tr, TURN, dt);
       // Anheben: kurz größer (1.06) und dann ruhig 1.03; über dem Ordner 0.95
       const lifted = now - t0 < 260 ? 1.06 : 1.03;
-      [S.s, S.vs] = step(S.s, S.vs, hit ? 0.95 : lifted, SIZE, dt);
+      [S.s, S.vs] = step(S.s, S.vs, del ? 0.92 : hit ? 0.95 : lifted, SIZE, dt);
       render();
       raf = requestAnimationFrame(tick);
     };
@@ -116,7 +156,8 @@ export function magnetDrag(row, doc, touch, { rows, onDone }) {
       const t = find(e); if (!t) return;
       if (e.cancelable) e.preventDefault();
       fx = t.clientX; fy = t.clientY;
-      setHit(pick()); run();
+      const d = nearDel(); setDel(d);
+      setHit(d ? null : pick()); run();
     };
     const onEnd = e => { if (find(e) || e.type === 'touchcancel') finish(e.type !== 'touchcancel' && e.type !== 'pointercancel'); };
     const onVis = () => { if (document.hidden) finish(false); };
@@ -155,6 +196,8 @@ export function magnetDrag(row, doc, touch, { rows, onDone }) {
       const tg = drop ? hit : null;
       card.classList.remove('over');
       const from = tf(S.x, S.y, S.r, S.s);
+      if (drop && del) return trashDrop(from);
+      zone.hide();
       if (!tg) {                                       // Abbruch: Feder zurück auf die Zeile, dann verschmelzen
         hit?.row.classList.remove('mg-open');
         if (rm) { cleanup(); return resolve(null); }
@@ -208,6 +251,24 @@ export function magnetDrag(row, doc, touch, { rows, onDone }) {
         undoToast(`In „${tg.name}“ verschoben`, undo, () => calm(onDone));
         resolve(tg.id);
       }, total);
+    }
+
+    // ---- Lösch-Zone: Karte wird ins „×“ gesogen, Kreis pulsiert und fährt weg, Papierkorb + Rückgängig ----
+    function trashDrop(from) {
+      const gone = moveToTrash(doc.id);
+      const SUCK = rm ? 0 : 200;
+      if (!rm) card.animate([{ transform: from, opacity: 1 }, { transform: tf(zone.x, zone.y, 0, 0.1), opacity: 0 }], { duration: SUCK, easing: EASE, fill: 'forwards' });
+      else card.style.opacity = 0;
+      setTimeout(() => { zone.el.classList.add('gulp'); vib(12); }, SUCK * 0.85);
+      zone.hide(rm ? 0 : SUCK + 380);
+      setTimeout(() => collapseRow(row, rm), rm ? 0 : 140);
+      setTimeout(async () => {
+        try { await gone; } catch (e) { console.error(e); }
+        cleanup();
+        await calm(onDone);
+        undoToast('Dokument gelöscht', async () => { await restoreFromTrash(doc.id); }, () => calm(onDone));
+        resolve('trash');
+      }, rm ? 0 : 820);
     }
   });
 }

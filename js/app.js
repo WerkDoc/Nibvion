@@ -40,7 +40,7 @@ import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 import { arcMenu, closeArc } from './arcmenu.js';
 import { progBar } from './readprog.js';
 
-export const VERSION = '1.120.0';
+export const VERSION = '1.122.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
