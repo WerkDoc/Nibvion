@@ -76,7 +76,14 @@ export async function lightbox({ sources: src0 = [], ctx = {} }) {
 
   // ---------- Kamera ----------
   let raf = 0;
+  // Karten in der aktuellen Zoomstufe neu auslegen (Welt danach ohne scale)
+  const relayout = () => { L = cam.z; for (const c of cards) { size(c); place(c); } };
   const apply = () => {
+    // Speicher (iOS): Die Welt nie stark verkleinert/vergrößert zeichnen. Beim Herauszoomen aus
+    // großer Zoomstufe (z. B. Regler ganz rein → ganz raus) müsste WebKit sonst die riesige Ebene
+    // aller Karten in voller Auflösung rastern – der Speicher läuft über und die App stürzt ab.
+    const r = cam.z / L, gliding = cards.some(c => c.el.classList.contains('glide'));
+    if (gliding ? r < 0.2 || r > 5 : r < 0.5 || r > 2) relayout();
     const kz = cam.z / L;
     world.style.transform = `translate3d(${cam.x.toFixed(2)}px,${cam.y.toFixed(2)}px,0)${Math.abs(kz - 1) > 1e-4 ? ` scale(${kz.toFixed(4)})` : ''}`;
     const k = cam.z / gc.z;
@@ -101,8 +108,7 @@ export async function lightbox({ sources: src0 = [], ctx = {} }) {
       // Karten in der neuen Zoomstufe neu auslegen (nicht während einer Gleit-Animation)
       if (Math.abs(L - cam.z) > 1e-4) {
         if (cards.some(c => c.el.classList.contains('glide'))) { commit(); return; }
-        L = cam.z;
-        for (const c of cards) { size(c); place(c); }
+        relayout();
       }
       apply();
       upgradeVisible();
