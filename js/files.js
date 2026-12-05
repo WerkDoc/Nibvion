@@ -9,7 +9,7 @@ import { shareBytes, downloadBytes } from './editor.js';
 import { visibleDocs, isLockedFolder, isOpenFolder, unlockFolder, leftFolder, lockSheet, onLockChange, refreshLocks, folderChain } from './lock.js';
 import { springFrames, reducedMotion } from './fx.js';
 import { bindFolderFan } from './folderfan.js';
-import { folderFlap } from './magnet.js';
+import { folderIcon } from './magnet.js';
 import { tidySort, snapRows, springIn, shakeSupported, shakeEnabled, enableShake, disableShake, resumeShake } from './tidy.js';
 import { progBar } from './readprog.js';
 
@@ -278,7 +278,7 @@ function folderRow(f, n, i, subs = 0) {
   const lk = isLockedFolder(f.id), shut = lk && !isOpenFolder(f.id);
   const mg = f.type !== 'id' && !shut;       // Magnet-Ziel: normale, entsperrte Ordner
   return `<div class="doc-row fl-row${sel ? ' off' : ''}${lk ? ' locked' : ''}${shut ? ' shut' : ''}" data-f="${f.id}"${mg ? ' data-mg' : ''} style="animation-delay:${Math.min(i, 8) * 40}ms">
-    <span class="fl-ic ${f.type === 'id' ? 'id' : ''}" ${f.color && tagC(f.color) ? `style="--fc:${tagC(f.color)}"` : ''}>${icon(f.type === 'id' ? 'idFolder' : 'folder')}${f.type === 'id' ? '' : folderFlap()}${lk ? `<i class="fl-lock">${icon(shut ? 'lock' : 'unlock')}</i>` : ''}</span>
+    <span class="fl-ic ${f.type === 'id' ? 'id' : ''}" ${f.color && tagC(f.color) ? `style="--fc:${tagC(f.color)}"` : ''}>${f.type === 'id' ? icon('idFolder') : folderIcon()}${lk ? `<i class="fl-lock">${icon(shut ? 'lock' : 'unlock')}</i>` : ''}</span>
     <button class="doc-info" data-open><div class="doc-name">${esc(f.name)}</div><div class="doc-meta">${f.type === 'id' ? 'ID-Ordner · ' : ''}${shut ? 'Gesperrt' : `${subs ? `${subs} Ordner · ` : ''}${n} ${n === 1 ? 'Dokument' : 'Dokumente'}${lk ? ' · entsperrt' : ''}`}</div></button>
     <button class="doc-more" data-fmore aria-label="Mehr">${icon('more')}</button></div>`;
 }
