@@ -2564,7 +2564,7 @@ body.spl-open .busy { z-index: 395; }
 .fk, .fk-veil { position: fixed; inset: 0; z-index: 140; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
 .fk { display: flex; flex-direction: column; color: #fff; background: radial-gradient(120% 70% at 50% 30%, #3a3f4b 0%, #1d2027 60%, #121418 100%); opacity: 0; transition: opacity .28s var(--ease); }
 .fk.show { opacity: 1; }
-.fk-veil { background: rgba(14,15,19,0); transition: background .3s var(--ease); }
+.fk-veil { background: rgba(14,15,19,0); transition: background .45s var(--ease); }
 .fk-veil.show { background: rgba(14,15,19,.42); }
 body.fk-open .backdrop { z-index: 150; } body.fk-open .sheet { z-index: 151; } body.fk-open #toast { z-index: 200; }
 .fk-top { display: flex; align-items: center; gap: 12px; padding: calc(var(--safe-top) + 10px) 16px 6px; }
@@ -2587,16 +2587,16 @@ body.fk-open .backdrop { z-index: 150; } body.fk-open .sheet { z-index: 151; } b
 .fk-mt { margin-top: 2px; font-size: 11px; color: rgba(255,255,255,.5); }
 .fk-card.mini { width: 120px; padding: 8px 8px 10px; border-radius: 15px; }
 .fk-card.mini .fk-nm { font-size: 12px; }
-.fk-card.mini .fk-in { animation: fk-grow .32s cubic-bezier(.2,1.5,.4,1) both; }
+.fk-card.mini .fk-in { animation: none; }   /* Wachsen übernimmt die Feder in js/flick.js */
 @keyframes fk-grow { from { transform: scale(.5); } to { transform: none; } }
 .doc-row.fk-arm { transform: scale(1.03); box-shadow: 0 14px 30px rgba(0,0,0,.28), 0 0 0 2px rgba(255,106,91,.4); z-index: 2; }
-.doc-row.fk-lifted { opacity: .35; transform: scale(.97); }
+.doc-row.fk-lifted, #files-list .fl-lines > .doc-row.fk-lifted { opacity: .3; transition: opacity .45s var(--ease); }
 /* Ziel-Fächer: halbrunder Fächer am unteren Rand */
 .fk-dock { position: fixed; inset: 0; pointer-events: none; }
 .fk-fan { position: fixed; left: 50%; bottom: calc(-1 * var(--R, 200px) - 6px); width: calc(var(--R, 200px) * 2); height: calc(var(--R, 200px) * 2); margin-left: calc(-1 * var(--R, 200px)); border-radius: 50%;
   background: radial-gradient(closest-side, rgba(255,106,91,.10), rgba(40,43,52,.92) 52%, rgba(40,43,52,.92) 56%, rgba(30,33,40,.94) 57%, rgba(30,33,40,.94) 99%, transparent);
-  box-shadow: 0 -10px 40px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.08); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-  transform: translateY(70%) scale(.9); opacity: 0; transition: transform .5s var(--spring), opacity .3s var(--ease); }
+  box-shadow: 0 -10px 40px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.08);
+  transform: translateY(70%) scale(.9); opacity: 0; transition: transform .6s cubic-bezier(.22,1,.36,1), opacity .4s var(--ease); }
 .fk-dock.show .fk-fan { transform: none; opacity: 1; }
 .fk-t { position: fixed; left: 0; top: 0; pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 3px; color: #fff; }
 .fk-t > * { transition: transform .22s var(--spring), box-shadow .22s, opacity .3s var(--ease); opacity: 0; }
@@ -3698,28 +3698,6 @@ svg.layer .vpin-pop .vpin { transform-box: fill-box; transform-origin: center; a
 .vn-shake { animation: vnShake .34s var(--ease); }
 @keyframes vnShake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-8px); } 45% { transform: translateX(7px); } 70% { transform: translateX(-4px); } }
 
-/* ---------- Daumenkino (js/flipthrough.js) ---------- */
-.ftk { position: fixed; inset: 0; z-index: 135; background: #0e1013; color: #fff; display: flex; flex-direction: column; opacity: 0; transition: opacity .25s var(--ease); overscroll-behavior: none; touch-action: manipulation; }
-.ftk.show { opacity: 1; }
-.ftk-top { display: flex; align-items: center; gap: 12px; padding: calc(var(--safe-top) + 10px) 14px 8px; }
-.ftk-top b { flex: 1; text-align: center; font-size: 17px; font-weight: 750; font-variant-numeric: tabular-nums; }
-.ftk-x, .ftk-sp { width: 40px; height: 40px; }
-.ftk-x { display: grid; place-items: center; border-radius: 50%; background: rgba(255,255,255,.12); color: #fff; }
-.ftk-stage { flex: 1; min-height: 0; position: relative; }
-.ftk-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.ftk-bar { padding: 12px 16px calc(var(--safe-bottom) + 16px); display: flex; flex-direction: column; gap: 12px; background: #181b20; border-radius: 22px 22px 0 0; }
-.ftk-row { display: flex; align-items: center; gap: 10px; }
-.ftk-b { width: 44px; height: 44px; flex: none; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.1); color: #fff; transition: transform .2s var(--spring); }
-.ftk-b:active { transform: scale(.9); }
-.ftk-play { width: 54px; height: 54px; background: var(--grad); box-shadow: 0 6px 18px rgba(255,106,91,.45); }
-.ftk-play .ico { width: 24px; height: 24px; }
-.ftk-lbl { font-size: 13px; font-weight: 650; opacity: .7; width: 44px; }
-.ftk-val { min-width: 62px; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
-.ftk-rng { flex: 1; min-width: 0; height: 28px; accent-color: #ff6a5b; background: transparent; }
-.scrub-flip { position: absolute; right: 0; bottom: calc(100% + 8px); display: flex; align-items: center; gap: 6px; padding: 8px 12px 8px 10px; border-radius: 16px; background: var(--grad); color: #fff; font-size: 13px; font-weight: 700; box-shadow: 0 6px 16px rgba(255,106,91,.4); opacity: 0; transform: translateY(6px) scale(.94); pointer-events: none; transition: opacity .25s var(--ease), transform .3s var(--spring); }
-.scrub-flip .ico { width: 15px; height: 15px; }
-.scrub.show .scrub-flip { opacity: 1; transform: none; pointer-events: auto; }
-.scrub.drag .scrub-flip { opacity: 0; pointer-events: none; }
 
 /* ---------- Seiten-Wählrad (js/pagewheel.js) ---------- */
 .page-chip { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
@@ -3733,7 +3711,7 @@ svg.layer .vpin-pop .vpin { transform-box: fill-box; transform-origin: center; a
 .pw-of { position: absolute; right: 22px; top: 88px; height: 44px; display: flex; align-items: center; font-size: 13px; font-weight: 600; color: var(--text3); pointer-events: none; z-index: 2; }
 .pw-quick { display: flex; gap: 10px; }
 .pw-quick .btn { flex: 1; padding-top: 9px; padding-bottom: 9px; font-size: 14px; }
-@media (prefers-reduced-motion: reduce) { .ftk, .scrub-flip, .vn-shake { transition: none; animation: none; } }
+@media (prefers-reduced-motion: reduce) { .vn-shake { transition: none; animation: none; } }
 
 /* Sheet mit Tastatur: Höhe an den sichtbaren Bereich anpassen, Inhalt bleibt scrollbar */
 /* Tastatur: Fenster bleibt stehen (iOS-Verschiebung wird über --vvo ausgeglichen), die Tastatur

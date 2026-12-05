@@ -213,7 +213,7 @@ export function magnetDrag(row, doc, touch, { rows, onDone }) {
 }
 
 // Dateizeile „zuklappen“: Zeile blendet aus, Geschwister darunter rücken mit Feder um ihre Höhe hoch
-function collapseRow(row, rm) {
+export function collapseRow(row, rm) {
   row.classList.add('mg-gone');
   if (rm) return;
   const next = row.nextElementSibling;

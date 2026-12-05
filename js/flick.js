@@ -19,8 +19,13 @@ import { haptic, esc, fmtDate, reducedMotion } from './ui.js';
 // ---------------------------------------------------------------------------------
 // Physik
 // ---------------------------------------------------------------------------------
-const FLY = { k: 190, c: 19 };       // leicht unterkritisch gedämpft → kleines Nachfedern im Fach
-const BACK = { k: 300, c: 27 };
+const FLY = { k: 150, c: 21 };       // weich ins Fach gezogen
+const BACK = { k: 300, c: 27 };      // Kartenstapel (Vollbild)
+const GLIDE = { k: 170, c: 24 };     // Loslassen ohne Ziel: ruhig zurückgleiten
+// Folgen beim Ziehen (Feder je Achse, wie beim Magnet-Ordner): k = Steifigkeit, z = Dämpfungsgrad
+const FOLLOW = { k: 300, z: 0.8 }, TURN = { k: 170, z: 0.62 }, SIZE = { k: 260, z: 0.6 };
+const fstep = (p, v, to, { k, z }, dt) => { const c = 2 * Math.sqrt(k) * z; v += (k * (to - p) - c * v) * dt; return [p + v * dt, v]; };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /** Geschwindigkeit aus den letzten ~90 ms (px/s) */
 function tracker() {
@@ -41,7 +46,8 @@ function body(el, x, y) {
   const S = { x, y, vx: 0, vy: 0, rot: 0, s: 1, o: 1, raf: 0, dead: false };
   S.paint = () => { el.style.transform = `translate3d(${(S.x).toFixed(1)}px,${(S.y).toFixed(1)}px,0) translate(-50%,-50%) rotate(${S.rot.toFixed(2)}deg) scale(${S.s.toFixed(3)})`; el.style.opacity = S.o; };
   // Feder zu (tx, ty); onStep(dist0-Anteil) für Skalierung; fertig, wenn ruhig
-  S.springTo = (tx, ty, P, { endScale = 1, fade = false } = {}) => new Promise(res => {
+  // eps: ab diesem Restabstand gilt die Karte als angekommen (beim Ausblenden früher → kein Nachzittern)
+  S.springTo = (tx, ty, P, { endScale = 1, fade = false, eps = 1.5, onStep } = {}) => new Promise(res => {
     cancelAnimationFrame(S.raf);
     const d0 = Math.max(1, Math.hypot(tx - S.x, ty - S.y)), s0 = S.s;
     let last = performance.now();
@@ -54,9 +60,11 @@ function body(el, x, y) {
       const d = Math.hypot(tx - S.x, ty - S.y), f = Math.min(1, d / d0);
       S.s = endScale + (s0 - endScale) * f;
       S.rot += (Math.max(-24, Math.min(24, S.vx * 0.006)) - S.rot) * Math.min(1, dt * 10);   // kippt mit dem Flug
-      if (fade) S.o = Math.min(1, 0.15 + f * 1.4);
+      if (fade) S.o = Math.min(1, f / (fade === true ? 0.6 : fade));
       S.paint();
-      if (d < 1.5 && Math.hypot(S.vx, S.vy) < 40) { S.x = tx; S.y = ty; S.paint(); return res(); }
+      onStep?.(f);
+      if (fade && d < eps) return res();
+      if (d < eps && Math.hypot(S.vx, S.vy) < 40) { S.x = tx; S.y = ty; S.paint(); return res(); }
       S.raf = requestAnimationFrame(step);
     };
     S.raf = requestAnimationFrame(step);
@@ -195,14 +203,15 @@ function cardHtml(d) {
 }
 
 /** Karte loslassen: Fach treffen, in Wurfrichtung fliegen oder zurückfedern */
-async function release(S, card, dock, v, home, finger, beforeFly) {
+async function release(S, card, dock, v, home, finger, beforeFly, { onMiss } = {}) {
   const reduced = reducedMotion();
   let t = (finger && dock.at(finger.x, finger.y)) || dock.at(S.x, S.y) || dock.aim(S.x, S.y, v);
   dock.hover(null);
   if (!t) {
     if (reduced) { S.x = home.x; S.y = home.y; S.rot = 0; S.s = home.s ?? 1; S.paint(); return null; }
-    S.vx = v.x; S.vy = v.y;
-    await S.springTo(home.x, home.y, BACK, { endScale: home.s ?? 1 });
+    S.vx = v.x * 0.5; S.vy = v.y * 0.5;
+    // home.fade: Karte blendet beim Zurückgleiten aus (Liste) – sie „landet“ in der Zeile statt dort zu warten
+    await S.springTo(home.x, home.y, home.fade ? GLIDE : BACK, { endScale: home.s ?? 1, fade: home.fade ? 0.45 : false, eps: home.fade ? 5 : 1.5, onStep: onMiss });
     S.rot = 0; S.paint();
     return null;
   }
@@ -213,9 +222,9 @@ async function release(S, card, dock, v, home, finger, beforeFly) {
     card.animate?.([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: 'forwards' });
   } else {
     // Schwung mitnehmen (gedeckelt), dann zieht die Feder die Karte ins Fach
-    const sp = Math.hypot(v.x, v.y), cap = 3800 / Math.max(3800, sp);
-    S.vx = v.x * cap; S.vy = v.y * cap;
-    await S.springTo(t.x, t.y, FLY, { endScale: 0.18, fade: true });
+    const sp = Math.hypot(v.x, v.y), cap = 2600 / Math.max(2600, sp);
+    S.vx = v.x * cap * 0.7; S.vy = v.y * cap * 0.7;
+    await S.springTo(t.x, t.y, FLY, { endScale: 0.16, fade: 0.55, eps: 7 });
   }
   haptic(); dock.hit(t);
   return t;
@@ -224,39 +233,52 @@ async function release(S, card, dock, v, home, finger, beforeFly) {
 // ---------------------------------------------------------------------------------
 // Ziehen (gemeinsam für Stapel und Liste)
 // ---------------------------------------------------------------------------------
-function dragLoop(S, card, dock, touch0, { onEnd }) {
+function dragLoop(S, card, dock, touch0, { onEnd, lift = 1.04 }) {
   const tr = tracker();
-  // Abstand Finger ↔ Kartenmitte gleitet gegen 0: die Karte rutscht weich unter den Finger
-  let ox = S.x - touch0.clientX, oy = S.y - touch0.clientY, fx = touch0.clientX, fy = touch0.clientY, raf = 0, px = S.x, last = performance.now();
+  const reduced = reducedMotion();
+  // Abstand Finger ↔ Kartenmitte gleitet gegen 0: die Karte rutscht weich unter den Finger.
+  // Position, Neigung und Größe hängen an Federn → die Karte zieht weich nach, nichts springt.
+  let ox = S.x - touch0.clientX, oy = S.y - touch0.clientY, fx = touch0.clientX, fy = touch0.clientY;
+  let raf = 0, last = 0, ended = false, vr = 0, vs = 0;
+  const t0 = performance.now();
+  S.vx = 0; S.vy = 0;
   tr.add(fx, fy);
-  const paint = now => {
-    raf = 0;
-    const dt = Math.min(48, now - last); last = now;
-    const k = Math.pow(0.82, dt / 16.7); ox *= k; oy *= k;
-    S.x = fx + ox; S.y = fy + oy;
-    const dx = S.x - px; px = S.x;
-    S.rot += (Math.max(-18, Math.min(18, dx * 1.4)) - S.rot) * 0.25;     // kippt mit der Bewegung
+  const tick = now => {
+    raf = 0; if (ended) return;
+    const dt = clamp((now - (last || now - 16)) / 1000, 0.001, 0.034); last = now;
+    const k = Math.pow(0.87, dt * 60); ox *= k; oy *= k;
+    const hot = dock.at(fx, fy) || dock.at(S.x, S.y);
+    dock.hover(hot);
+    if (reduced) { S.x = fx + ox; S.y = fy + oy; S.rot = 0; S.s = lift; S.paint(); return; }
+    [S.x, S.vx] = fstep(S.x, S.vx, fx + ox, FOLLOW, dt);
+    [S.y, S.vy] = fstep(S.y, S.vy, fy + oy, FOLLOW, dt);
+    [S.rot, vr] = fstep(S.rot, vr, clamp(S.vx * 0.012, -14, 14), TURN, dt);          // kippt wie ein Blatt in der Hand
+    [S.s, vs] = fstep(S.s, vs, hot ? lift * 0.9 : now - t0 < 260 ? lift * 1.05 : lift, SIZE, dt);
     S.paint();
-    dock.hover(dock.at(fx, fy) || dock.at(S.x, S.y));
-    if (Math.abs(ox) + Math.abs(oy) > 0.6 || Math.abs(S.rot) > 0.3) raf = requestAnimationFrame(paint);
+    raf = requestAnimationFrame(tick);
   };
-  const move = (x, y) => { fx = x; fy = y; tr.add(x, y); if (!raf) { last = performance.now(); raf = requestAnimationFrame(paint); } };
+  const run = () => { if (!raf && !ended) raf = requestAnimationFrame(tick); };
+  const move = (x, y) => { fx = x; fy = y; tr.add(x, y); run(); };
   const id = touch0.identifier;
   const tm = e => { const t = [...e.changedTouches].find(t => t.identifier === id); if (!t) return; e.preventDefault(); move(t.clientX, t.clientY); };
   const te = e => { const t = [...e.changedTouches].find(t => t.identifier === id); if (!t) return; done(); };
   const pm = e => { if (e.pointerType !== 'mouse') return; move(e.clientX, e.clientY); };
   const pu = e => { if (e.pointerType !== 'mouse') return; done(); };
+  const vis = () => { if (document.hidden) done(); };
   addEventListener('touchmove', tm, { passive: false });
   addEventListener('touchend', te); addEventListener('touchcancel', te);
+  document.addEventListener('visibilitychange', vis);
   if (id === 'mouse') { addEventListener('pointermove', pm); addEventListener('pointerup', pu); }
   function done() {
+    if (ended) return; ended = true;
     removeEventListener('touchmove', tm); removeEventListener('touchend', te); removeEventListener('touchcancel', te);
     removeEventListener('pointermove', pm); removeEventListener('pointerup', pu);
-    cancelAnimationFrame(raf); card.classList.remove('drag');
-    S.x = fx + ox; S.y = fy + oy;
+    document.removeEventListener('visibilitychange', vis);
+    cancelAnimationFrame(raf); raf = 0; card.classList.remove('drag');
     onEnd(tr.v(), { x: fx, y: fy });
   }
   card.classList.add('drag');
+  run();
 }
 // Pointer-Maus als „Touch“ verpacken (Desktop)
 const asTouch = e => e.changedTouches ? e.changedTouches[0] : { identifier: 'mouse', clientX: e.clientX, clientY: e.clientY };
@@ -385,19 +407,45 @@ export function flickDrag(row, doc, touch, { folders, tags, tagOrder, onDone }) 
     const th = row.querySelector('.doc-thumb')?.getBoundingClientRect() || row.getBoundingClientRect();
     const card = document.createElement('div'); card.className = 'fk-card mini'; card.innerHTML = cardHtml(doc);
     veil.appendChild(card);
-    // Karte startet genau über dem Vorschaubild der Zeile und wächst auf Kartengröße
+    // Karte startet genau über dem Vorschaubild der Zeile und wächst per Feder auf Kartengröße
     const S = body(card, th.left + th.width / 2, th.top + th.height / 2);
-    row.classList.add('fk-lifted');            // Inhalt wächst per CSS (.fk-card.mini .fk-in) von Vorschau- auf Kartengröße
-    const homeP = { x: S.x, y: S.y, s: 0.5 };
+    S.s = reduced ? 1 : 0.42; S.paint();
+    row.classList.add('fk-lifted');
+    const homeP = { x: S.x, y: S.y, s: 0.42, fade: true };
+    let closed = false;
+    const closeVeil = () => {
+      if (closed) return; closed = true;
+      dock.close(); veil.classList.remove('show');
+    };
     dragLoop(S, card, dock, touch, {
+      lift: 1,
       onEnd: async (v, f) => {
-        const t = await release(S, card, dock, v, homeP, f);
+        const before = doc.folder || '';
+        // Ohne Ziel: Schleier & Fächer blenden sofort aus, während die Karte zurückgleitet;
+        // die Zeile wird auf halbem Weg wieder sichtbar → fließender Übergang ohne Halt
+        const t = await release(S, card, dock, v, homeP, f, null, {
+          onMiss: p => { closeVeil(); if (p < 0.6) row.classList.remove('fk-lifted'); },
+        });
         let undo = null;
         if (t) undo = await commit(doc, t);
         S.stop();
-        dock.close(); veil.classList.remove('show'); row.classList.remove('fk-lifted');
-        setTimeout(() => { veil.remove(); document.body.classList.remove('fk-open'); }, reduced ? 0 : 300);
-        if (t) { onDone?.(); undoToast(label(t), undo, onDone); }
+        if (t) {
+          // Treffer: Fach leuchtet kurz, dann schließt der Fächer; die Zeile klappt weich zu, wenn sie die Liste verlässt
+          card.style.opacity = 0;
+          const leaves = t.kind === 'f' && (doc.folder || '') !== before;
+          if (leaves && !reduced) { const mg = await import('./magnet.js'); mg.collapseRow(row, false); }
+          else row.classList.remove('fk-lifted');
+          setTimeout(closeVeil, reduced ? 0 : 240);
+        } else { closeVeil(); row.classList.remove('fk-lifted'); }
+        setTimeout(() => { veil.remove(); document.body.classList.remove('fk-open'); }, reduced ? 0 : 520);
+        if (t) {
+          const calm = async () => {
+            const list = document.getElementById('files-list');
+            list?.classList.add('mg-calm');
+            try { await onDone?.(); } finally { setTimeout(() => list?.classList.remove('mg-calm'), 60); }
+          };
+          setTimeout(async () => { await calm(); undoToast(label(t), undo, calm); }, reduced ? 0 : 720);
+        }
         resolve(t);
       },
     });
