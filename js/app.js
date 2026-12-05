@@ -41,7 +41,7 @@ import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 import { arcMenu, closeArc } from './arcmenu.js';
 import { progBar } from './readprog.js';
 
-export const VERSION = '1.115.0';
+export const VERSION = '1.116.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();

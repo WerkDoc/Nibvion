@@ -3910,6 +3910,32 @@ body.selecting .fl-pills, body.selecting .fl-search { display: none; }
 @keyframes hpIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .fz-act, .hp-track i { transition: none; } .hp-prog.show, .hp-sum, .hp-none { animation: none; } }
 
+/* ===== Magnet-Ordner: Mini-Karte, Deckel-Öffnen, Schluck (nur transform/opacity) ===== */
+.mg-card { position: fixed; left: 0; top: 0; z-index: 140; width: 150px; pointer-events: none; will-change: transform; -webkit-user-select: none; user-select: none; }
+.mg-in { display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 6px; border-radius: 14px; background: linear-gradient(160deg, #2f333d, #23262e); color: #fff;
+  box-shadow: 0 0 0 .5px rgba(255,255,255,.16), 0 14px 28px rgba(0,0,0,.38); transform: rotate(-2deg) scale(1.04); transition: transform .24s cubic-bezier(.34,1.56,.64,1); will-change: transform; }
+.mg-th { flex: none; width: 30px; height: 40px; border-radius: 6px; background: #fff center/cover no-repeat; }
+.mg-nm { font-size: 12px; font-weight: 700; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+body.mg-drag { overscroll-behavior: none; }
+/* Zielordner: Rahmen + Glow auf Pseudo-Element (nur opacity), Zeile skaliert dezent */
+.fl-row[data-mg] { transition: transform .26s cubic-bezier(.34,1.56,.64,1); }
+.fl-row[data-mg]::after { content: ''; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; opacity: 0; border: 1.5px solid #F25C43;
+  box-shadow: 0 0 0 3px rgba(242,92,67,.18), 0 8px 22px -4px rgba(242,92,67,.55); transition: opacity .2s ease; }
+.fl-row.mg-open { transform: scale(1.02); z-index: 2; }
+.fl-row.mg-open::after { opacity: 1; }
+.fl-ic .fl-flap { position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; margin: -15px 0 0 -15px; pointer-events: none; overflow: visible;
+  fill: color-mix(in srgb, var(--fc, #34c77b) 34%, var(--card)); stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round;
+  transform-origin: 50% 100%; transform: perspective(180px) rotateX(0deg); transition: transform .42s cubic-bezier(.34,1.56,.64,1); will-change: transform; }
+.fl-ic .fl-glow { position: absolute; left: 50%; top: 50%; width: 22px; height: 14px; margin: -6px 0 0 -11px; border-radius: 6px; pointer-events: none; opacity: 0;
+  background: radial-gradient(closest-side, rgba(242,92,67,.85), rgba(255,155,82,.25) 70%, transparent); transition: opacity .25s ease; }
+.fl-row.mg-open .fl-flap { transform: perspective(180px) rotateX(-28deg) translateY(-1px); transition-duration: .26s; }
+.fl-row.mg-open .fl-glow { opacity: 1; }
+.fl-row.mg-gulp .fl-flap { animation: mg-lid .46s cubic-bezier(.34,1.56,.64,1) both; }
+.fl-row.mg-pop .fl-ic { animation: mg-bump .42s cubic-bezier(.34,1.56,.64,1); }
+@keyframes mg-lid { 0% { transform: perspective(180px) rotateX(-28deg) translateY(-1px); } 38% { transform: perspective(180px) rotateX(7deg); } 70% { transform: perspective(180px) rotateX(-7deg); } 100% { transform: perspective(180px) rotateX(0deg); } }
+@keyframes mg-bump { 0% { transform: scale(1); } 35% { transform: scale(1.14); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .fl-ic .fl-flap, .fl-row[data-mg], .mg-in { transition: none; } .fl-row.mg-gulp .fl-flap, .fl-row.mg-pop .fl-ic { animation: none; } }
+
 /* ===== Broschüren-Druck (Booklet) ===== */
 .bk-lead { color: var(--text2); margin: 2px 2px 12px; font-size: 14px; line-height: 1.4; }
 .bk-sum { display: flex; gap: 8px; align-items: flex-start; margin: 0 2px 12px; font-size: 14px; line-height: 1.4; }

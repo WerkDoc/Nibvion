@@ -183,6 +183,9 @@ function undoToast(text, undo, after) {
   el.querySelector('[data-u]').onclick = async () => { clearTimeout(undoTimer); haptic(); hide(); await undo(); after?.(); };
   undoTimer = setTimeout(hide, 4200);
 }
+export { undoToast };
+/** Dokument in Ordner verschieben (id '' = ohne Ordner); gibt die Rückgängig-Funktion zurück */
+export const commitMove = (doc, id) => commit(doc, { kind: 'f', id });
 const label = t => t.kind === 'f' ? (t.id ? `In „${t.ref.name}“ verschoben` : 'Aus dem Ordner genommen') : `Farb-Tag ${t.ref.label}`;
 
 function cardHtml(d) {

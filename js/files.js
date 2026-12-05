@@ -9,6 +9,7 @@ import { shareBytes, downloadBytes } from './editor.js';
 import { visibleDocs, isLockedFolder, isOpenFolder, unlockFolder, leftFolder, lockSheet, onLockChange, refreshLocks, folderChain } from './lock.js';
 import { springFrames, reducedMotion } from './fx.js';
 import { bindFolderFan } from './folderfan.js';
+import { folderFlap } from './magnet.js';
 import { tidySort, snapRows, springIn, shakeSupported, shakeEnabled, enableShake, disableShake, resumeShake } from './tidy.js';
 import { progBar } from './readprog.js';
 
@@ -275,8 +276,9 @@ function shakeTidy() {
 }
 function folderRow(f, n, i, subs = 0) {
   const lk = isLockedFolder(f.id), shut = lk && !isOpenFolder(f.id);
-  return `<div class="doc-row fl-row${sel ? ' off' : ''}${lk ? ' locked' : ''}${shut ? ' shut' : ''}" data-f="${f.id}" style="animation-delay:${Math.min(i, 8) * 40}ms">
-    <span class="fl-ic ${f.type === 'id' ? 'id' : ''}" ${f.color && tagC(f.color) ? `style="--fc:${tagC(f.color)}"` : ''}>${icon(f.type === 'id' ? 'idFolder' : 'folder')}${lk ? `<i class="fl-lock">${icon(shut ? 'lock' : 'unlock')}</i>` : ''}</span>
+  const mg = f.type !== 'id' && !shut;       // Magnet-Ziel: normale, entsperrte Ordner
+  return `<div class="doc-row fl-row${sel ? ' off' : ''}${lk ? ' locked' : ''}${shut ? ' shut' : ''}" data-f="${f.id}"${mg ? ' data-mg' : ''} style="animation-delay:${Math.min(i, 8) * 40}ms">
+    <span class="fl-ic ${f.type === 'id' ? 'id' : ''}" ${f.color && tagC(f.color) ? `style="--fc:${tagC(f.color)}"` : ''}>${icon(f.type === 'id' ? 'idFolder' : 'folder')}${f.type === 'id' ? '' : folderFlap()}${lk ? `<i class="fl-lock">${icon(shut ? 'lock' : 'unlock')}</i>` : ''}</span>
     <button class="doc-info" data-open><div class="doc-name">${esc(f.name)}</div><div class="doc-meta">${f.type === 'id' ? 'ID-Ordner · ' : ''}${shut ? 'Gesperrt' : `${subs ? `${subs} Ordner · ` : ''}${n} ${n === 1 ? 'Dokument' : 'Dokumente'}${lk ? ' · entsperrt' : ''}`}</div></button>
     <button class="doc-more" data-fmore aria-label="Mehr">${icon('more')}</button></div>`;
 }
@@ -370,6 +372,7 @@ async function flickMode() {
 }
 // Gedrückthalten (≈ 450 ms): Karte hebt ab. Danach ziehen → Ziel-Fächer; loslassen ohne Ziehen → Auswahl.
 // Touch-Events, damit Safari das Ziehen nicht als Scrollen übernimmt (touchmove mit preventDefault).
+const list0 = () => $('files-list') || document;
 function holdToFlick(r, d) {
   let st = null;
   const reset = () => { clearTimeout(st?.timer); r.classList.remove('fk-arm'); st = null; };
@@ -378,13 +381,19 @@ function holdToFlick(r, d) {
   const go = async t => {
     const s = st; reset(); if (!s) return;
     r._drag = true;
+    // Sind Ordnerzeilen sichtbar → Magnet-Ordner (Mini-Karte direkt auf die Ordner); sonst Schnips-Dock mit Farb-Tags
+    const rows = [...list0().querySelectorAll('.fl-row[data-mg]')];
+    if (rows.length) {
+      const mg = s.mg || await import('./magnet.js');
+      return mg.magnetDrag(r, d, t, { rows, onDone: () => renderFiles() }).finally(() => { r._drag = false; });
+    }
     const fk = s.fk || await import('./flick.js'), tg = s.tg || await s.targets;
     fk.flickDrag(r, d, t, { ...tg, onDone: () => renderFiles() }).finally(() => { r._drag = false; });
   };
   const start = (x, y, id) => {
     r._lp = false;
     const s = st = { x, y, id, armed: false, timer: setTimeout(arm, 450) };
-    import('./flick.js').then(m => { s.fk = m; });
+    import('./flick.js').then(m => { s.fk = m; }); import('./magnet.js').then(m => { s.mg = m; });
     s.targets = flickTargets().then(v => (s.tg = v));
   };
   r.addEventListener('touchstart', e => {
