@@ -2979,7 +2979,6 @@ const QUICK_ARC = [
   { value: 'sign', label: 'Unterschreiben', icon: 'sign', tone: 'coral' },
   { value: 'date', label: 'Datum-Stempel', icon: 'calendar', tone: 'ink' },
   { value: 'vaultnote', label: 'Tresor-Vermerk', icon: 'lock', tone: 'coral' },
-  { value: 'flipthrough', label: 'Daumenkino', icon: 'play', tone: 'ink' },
   { value: 'share', label: 'Teilen / Sichern', icon: 'share', tone: 'coral' },
 ];
 async function quickArc(btn) {
@@ -2992,7 +2991,6 @@ async function quickArc(btn) {
   if (v === 'sign') { if (E.mode !== 'sign') setMode('sign'); return setTool('signature'); }
   if (v === 'date') { if (E.mode !== 'sign') setMode('sign'); if (E.tool !== 'date') setTool('date'); else showToolHint(); return; }
   if (v === 'vaultnote') return import('./vaultnote.js').then(m => m.openVaultSheet(viewerApi())).catch(fail);
-  if (v === 'flipthrough') return import('./flipthrough.js').then(m => m.openFlipthrough(viewerApi())).catch(fail);
   if (v === 'share') return shareSheet().catch(e => { console.error(e); toast('Das hat nicht geklappt', true); });
 }
 
@@ -3025,7 +3023,6 @@ function moreSheet() {
         <button class="row" data-a="fold3d"><span class="row-ic c-orange">${icon('foldSheet')}</span><span class="row-main"><span class="row-title">3D-Falt-Simulator</span><span class="row-sub">Flyer & Klappkarten in 3D falten · S. 1 außen, S. 2 innen</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="arwall"><span class="row-ic c-teal">${icon('arWall')}</span><span class="row-main"><span class="row-title">An der Wand testen (AR-Vorschau)</span><span class="row-sub">Seite live im Kamerabild an die Wand hängen · A4–A1, Rahmen, Foto</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="vaultnote"><span class="row-ic c-orange">${icon('lock')}</span><span class="row-main"><span class="row-title">Tresor-Vermerk</span><span class="row-sub">Geheime Notiz mit PIN verschlüsselt im PDF verstecken</span></span>${icon('chevronRight')}</button>
-        <button class="row" data-a="flipthrough"><span class="row-ic c-violet">${icon('play')}</span><span class="row-main"><span class="row-title">Daumenkino</span><span class="row-sub">Seiten schnell abspielen · Unterschiede zwischen Plänen erkennen</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="present"><span class="row-ic c-violet">${icon('present')}</span><span class="row-main"><span class="row-title">Präsentieren</span><span class="row-sub">Vollbild mit Laserpointer</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="protocol"><span class="row-ic c-orange">${icon('toc')}</span><span class="row-main"><span class="row-title">Zusammenfassungs-Seite erstellen</span><span class="row-sub">Markierungen, Notizen, Lesezeichen & Stempel als Protokoll</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="info"><span class="row-ic c-blue">${icon('gauge')}</span><span class="row-main"><span class="row-title">Dokument-Info & Qualitäts-Check</span><span class="row-sub">Format, Schriften, Bildauflösung, Formularfelder</span></span>${icon('chevronRight')}</button>
@@ -3053,7 +3050,6 @@ function moreSheet() {
         if (a === 'measure') { if (E.mode !== 'measure') setMode('measure'); else scaleSheet(); return; }
         if (a === 'view') return viewSheet();
         if (a === 'vaultnote') return import('./vaultnote.js').then(m => m.openVaultSheet(viewerApi())).catch(e => { console.error(e); toast('Funktion konnte nicht geladen werden', true); });
-        if (a === 'flipthrough') return import('./flipthrough.js').then(m => m.openFlipthrough(viewerApi())).catch(e => { console.error(e); toast('Funktion konnte nicht geladen werden', true); });
         if (a === 'present') return present();
         if (a === 'explode') return explode();
         if (a === 'fold3d') return fold3d();

@@ -22,7 +22,6 @@ import { initMerge, mergeFlow } from './merge.js';
 import { initTranslate, translateFlow } from './translate.js';
 import { initUnitFx, ratesSheet, ratesSummary } from './unitfx.js';
 import { initVaultNote } from './vaultnote.js';
-import { initFlipthrough } from './flipthrough.js';
 import { initPageWheel } from './pagewheel.js';
 import { initViewerKit } from './viewerkit.js';
 import { allowImport, newDupState, sha256Hex, fingerprint } from './dupes.js';
@@ -41,7 +40,7 @@ import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 import { arcMenu, closeArc } from './arcmenu.js';
 import { progBar } from './readprog.js';
 
-export const VERSION = '1.119.0';
+export const VERSION = '1.120.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -1912,7 +1911,6 @@ async function init() {
   initUnitFx();
   initViewerKit();
   initVaultNote();
-  initFlipthrough();
   initPageWheel();
   // Zeitreise: Versionen gelöschter Dokumente später im Hintergrund aufräumen
   setTimeout(() => import('./versions.js').then(m => m.sweep()).catch(e => console.warn(e)), 9000);
