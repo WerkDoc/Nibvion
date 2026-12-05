@@ -151,29 +151,49 @@ export function promptDlg(title, value = '', okLabel = 'Speichern', placeholder 
 
 // ---------- Tastatur (iOS) ----------
 if (window.visualViewport) {
-  const vv = window.visualViewport;
-  // Fokussiertes Feld im Fenster sichtbar halten – nur das Fenster selbst scrollen und nur, wenn
-  // das Feld wirklich verdeckt ist. (Früher scrollIntoView bei jedem Viewport-Ereignis: das schob
-  // die ganze Seite mit und ließ die Maske beim Antippen eines Feldes springen.)
+  const vv = window.visualViewport, root = document.documentElement;
+  // Wie native iOS-Formulare: Das Fenster fährt NICHT mit der Tastatur mit (früher bottom-Animation
+  // + kleinere max-height → Maske rutschte runter, wieder hoch und verschwand beim Schließen kurz).
+  // --vvo gleicht die iOS-Verschiebung der Ansicht aus, --kbpad gibt unten Platz zum Scrollen.
+  const sheetTop = sh => window.innerHeight + vv.offsetTop - sh.offsetHeight;   // Lage ohne transform
   let fitT = 0;
   const fit = () => {
     clearTimeout(fitT);
     fitT = setTimeout(() => {
       const a = document.activeElement, sh = a?.closest?.('.sheet');
-      if (!sh || !document.documentElement.classList.contains('kb-open')) return;
+      if (!sh || !root.classList.contains('kb-open')) return;
       const r = a.getBoundingClientRect(), s = sh.getBoundingClientRect();
-      const top = Math.max(s.top, vv.offsetTop) + 12, bot = Math.min(s.bottom, vv.offsetTop + vv.height) - 12;
-      const d = r.top < top ? r.top - top : r.bottom > bot ? Math.min(r.bottom - bot, r.top - top) : 0;
+      const t = sheetTop(sh), ft = t + (r.top - s.top), fb = ft + r.height;
+      const top = Math.max(t, vv.offsetTop) + 12, bot = vv.offsetTop + vv.height - 12;
+      const d = ft < top ? ft - top : fb > bot ? Math.min(fb - bot, ft - top) : 0;
       if (Math.abs(d) > 1) sh.scrollBy({ top: d, behavior: reducedMotion() ? 'auto' : 'smooth' });
-    }, 280);                                   // erst wenn Tastatur & Fenster angekommen sind
+    }, 120);
   };
-  let wasOpen = false;
+  let wasOpen = false, last = '';
   const upd = () => {
     const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
-    document.documentElement.style.setProperty('--kb', kb + 'px');
-    document.documentElement.style.setProperty('--vvh', Math.round(vv.height) + 'px');
-    const open = kb > 0;
-    document.documentElement.classList.toggle('kb-open', open);
+    const open = kb > 0, vvo = open ? Math.max(0, Math.round(vv.offsetTop)) : 0;
+    const pad = open ? Math.max(0, Math.round(window.innerHeight - vv.height)) : 0;
+    const key = vvo + '|' + pad;
+    if (key !== last) {
+      last = key;
+      // FLIP: Fenster, deren Lage sich ändert (kurze Fenster wachsen über die Tastatur), gleiten weich
+      const shs = [...document.querySelectorAll('.sheet.show:not(.closing)')].filter(sh => !sh.style.transform);
+      const t0 = shs.map(sh => sh.getBoundingClientRect().top);
+      root.style.setProperty('--kb', kb + 'px');
+      root.style.setProperty('--vvo', vvo + 'px');
+      root.style.setProperty('--kbpad', pad + 'px');
+      root.style.setProperty('--vvh', Math.round(vv.height) + 'px');
+      root.classList.toggle('kb-open', open);
+      if (!reducedMotion()) shs.forEach((sh, k) => {
+        const d = t0[k] - sh.getBoundingClientRect().top;
+        if (Math.abs(d) < 2) return;
+        const base = matchMedia('(min-width: 700px)').matches ? 'translateX(-50%) ' : '';
+        sh.style.transition = 'none'; sh.style.transform = `${base}translate3d(0,${d.toFixed(1)}px,0)`;
+        void sh.offsetHeight;
+        sh.style.transition = ''; sh.style.transform = '';
+      });
+    }
     if (open && !wasOpen) fit();
     wasOpen = open;
   };

@@ -295,7 +295,7 @@ svg.layer .eraser-dot.hover { fill: rgba(255,255,255,.12); stroke: rgba(40,42,48
 /* ---------- Sheets ---------- */
 .backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: calc(100 + var(--sd, 0) * 2); opacity: 0; transition: opacity .3s; }
 .backdrop.show { opacity: 1; }
-.sheet { position: fixed; left: 0; right: 0; bottom: var(--kb); z-index: calc(101 + var(--sd, 0) * 2); background: var(--bg2); border-radius: 26px 26px 0 0; padding: 8px 18px calc(var(--safe-bottom) + 18px); max-height: 88vh; overflow-y: auto; transform: translateY(105%); transition: transform var(--spring-sheet-ms, .42s) var(--spring-sheet, var(--ease)), bottom .25s; will-change: transform; box-shadow: 0 -10px 40px rgba(0,0,0,.35); }
+.sheet { position: fixed; left: 0; right: 0; bottom: calc(0px - var(--vvo, 0px)); z-index: calc(101 + var(--sd, 0) * 2); background: var(--bg2); border-radius: 26px 26px 0 0; padding: 8px 18px calc(var(--safe-bottom) + 18px); max-height: 88vh; overflow-y: auto; transform: translateY(105%); transition: transform var(--spring-sheet-ms, .42s) var(--spring-sheet, var(--ease)); will-change: transform; box-shadow: 0 -10px 40px rgba(0,0,0,.35); }
 .sheet.show { transform: none; }
 .sheet .grab { width: 40px; height: 5px; border-radius: 3px; background: var(--line2); margin: 2px auto 10px; }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
@@ -1543,7 +1543,7 @@ svg.layer .handle-ic { fill: none; stroke: #fff; stroke-width: 1.6; stroke-linec
    v1.48.1: Öffnen mit cubic-bezier statt Feder-linear() – iOS rechnet das komplett auf der GPU
    (Core Animation), ohne Hauptthread. Kein scale() am Inhalt (würde jedes Bild neu rastern). */
 :root { --sheet-ease: cubic-bezier(.32,.72,0,1); }
-.sheet { transition: transform .5s var(--sheet-ease), bottom .25s; contain: layout style; overscroll-behavior-y: contain; }
+.sheet { transition: transform .5s var(--sheet-ease); contain: layout style; overscroll-behavior-y: contain; }
 .backdrop { will-change: opacity; }
 /* Lange Menüs (z. B. ⋯ einer PDF): Zeilen unterhalb des Bildschirms erst zeichnen, wenn sie ins Bild scrollen */
 .sheet .menu > .row:nth-child(n+11) { content-visibility: auto; contain-intrinsic-size: auto 65px; }
@@ -1554,7 +1554,7 @@ svg.layer .handle-ic { fill: none; stroke: #fff; stroke-width: 1.6; stroke-linec
 .doc-row:has(.doc-more:active):active { transform: none; box-shadow: var(--depth); }
 .doc-more { transition: transform .18s var(--ease), background .18s; }
 .doc-more:active { transform: scale(.86); background: rgba(127,127,140,.14); }
-.sheet.closing { transition: transform .32s cubic-bezier(.32,0,.67,0), bottom .25s; }
+.sheet.closing { transition: transform .32s cubic-bezier(.32,0,.67,0); }
 .sheet > .menu, .sheet > .menu-grid, .sheet > .asset-grid, .sheet > .page-grid, .sheet > .btn-row { transition: opacity .3s ease .04s, transform .5s var(--sheet-ease); }
 .sheet:not(.show) > :is(.menu, .menu-grid, .asset-grid, .page-grid, .btn-row) { opacity: .55; transform: translate3d(0, 14px, 0); }
 .sheet.closing > :is(.menu, .menu-grid, .asset-grid, .page-grid, .btn-row) { transition: opacity .2s, transform .3s ease-in; }
@@ -3736,7 +3736,10 @@ svg.layer .vpin-pop .vpin { transform-box: fill-box; transform-origin: center; a
 @media (prefers-reduced-motion: reduce) { .ftk, .scrub-flip, .vn-shake { transition: none; animation: none; } }
 
 /* Sheet mit Tastatur: Höhe an den sichtbaren Bereich anpassen, Inhalt bleibt scrollbar */
-.kb-open .sheet { max-height: calc(var(--vvh, 100vh) - 12px); -webkit-overflow-scrolling: touch; }
+/* Tastatur: Fenster bleibt stehen (iOS-Verschiebung wird über --vvo ausgeglichen), die Tastatur
+   legt sich darüber; Polster unten = Tastaturhöhe, damit jedes Feld darüber gescrollt werden kann.
+   Kurze Fenster wachsen dadurch nach oben über die Tastatur (weich per FLIP in ui.js). */
+.kb-open .sheet { padding-bottom: calc(var(--kbpad, 0px) + 18px); -webkit-overflow-scrolling: touch; }
 /* Passwort-Dialoge mit Tastatur: kompakt, damit beide Felder + Buttons sichtbar bleiben */
 .kb-open .pin.pw .pin-lock, .kb-open .pin.pw .pin-s, .kb-open .pin.tv .tv-warn { display: none; }
 .kb-open .pin.pw .pin-t { margin-top: 6px; }
@@ -3874,3 +3877,35 @@ body.selecting .fl-pills, body.selecting .fl-search { display: none; }
 #recent-list:not(.flow) .doc-meta { font-size: 12.5px; color: var(--text3); margin-top: 3px; }
 #recent-list:not(.flow) .doc-more .ico { stroke-width: 1.6; }
 #recent-list:not(.flow) > .doc-row.fk-arm { background: var(--card); border-radius: 14px; transform: scale(1.03); box-shadow: 0 14px 30px rgba(0,0,0,.2), 0 0 0 2px rgba(255,106,91,.4); }
+
+/* ===== Treffer-Seiten-Extraktor (js/hitpages.js) ===== */
+.fz-act { display: flex; justify-content: flex-start; padding: 0 2px; max-height: 0; overflow: hidden; opacity: 0; transform: translateY(-4px); transition: opacity .25s ease, transform .3s var(--ease), max-height .25s ease; }
+.fz-act.show { max-height: 50px; opacity: 1; transform: none; padding-top: 7px; }
+.fz-pill { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 13px 0 10px; border: 0; border-radius: 16px; background: var(--grad); color: #fff; font: inherit; font-size: 13px; font-weight: 700; box-shadow: 0 6px 14px -6px rgba(255,106,91,.7); transition: transform .15s ease; }
+.fz-pill svg { width: 16px; height: 16px; }
+.fz-pill:active { transform: scale(.94); }
+.hp-intro { color: var(--text2); margin: 0 2px 12px; font-size: 14px; line-height: 1.4; }
+.hp-q { display: flex; gap: 8px; align-items: stretch; }
+.hp-q .field { flex: 1; min-width: 0; }
+.hp-q .btn { flex: none; width: auto; margin: 0; padding: 0 16px; }
+.hp-prog { display: none; margin: 12px 2px 0; font-size: 12.5px; color: var(--text2); }
+.hp-prog.show { display: block; animation: hpIn .25s ease; }
+.hp-track { height: 5px; border-radius: 3px; background: var(--card2); overflow: hidden; margin-bottom: 6px; }
+.hp-track i { display: block; height: 100%; background: var(--grad); transform-origin: 0 50%; transform: scaleX(0); transition: transform .15s linear; }
+.hp-sum { display: flex; gap: 8px; align-items: flex-start; margin: 14px 2px 0; font-size: 14px; line-height: 1.4; animation: hpIn .3s var(--ease); }
+.hp-sum svg { width: 18px; height: 18px; flex: none; color: var(--accent); margin-top: 1px; }
+.hp-note { margin: 8px 2px 0; font-size: 12.5px; color: var(--text2); line-height: 1.4; }
+.hp-head { display: flex; justify-content: space-between; align-items: center; margin: 14px 2px 8px; }
+.hp-all { border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 700; padding: 4px 2px; }
+.hp-chips { display: flex; flex-wrap: wrap; gap: 7px; max-height: 34vh; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 2px; }
+.hp-pg { padding: 6px 11px; font-size: 13px; }
+.hp-pg small { margin-left: 4px; font-size: 11px; opacity: .75; font-weight: 600; }
+.hp-pg:not(.on) { color: var(--text3); text-decoration: line-through; opacity: .7; }
+.hp-opt { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding: 11px 12px; border-radius: 14px; background: var(--card2); font-size: 14px; line-height: 1.35; }
+.hp-opt-t { display: flex; align-items: center; gap: 10px; }
+.hp-mark { flex: none; padding: 1px 6px; border-radius: 5px; background: #ffe02a; color: #222; font-weight: 800; font-size: 13px; }
+.hp-none { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; margin: 18px 6px 4px; color: var(--text2); font-size: 13.5px; line-height: 1.4; animation: hpIn .3s ease; }
+.hp-none svg { width: 30px; height: 30px; opacity: .5; }
+.hp-none b { color: var(--text); font-size: 15px; }
+@keyframes hpIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .fz-act, .hp-track i { transition: none; } .hp-prog.show, .hp-sum, .hp-none { animation: none; } }
