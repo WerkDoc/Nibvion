@@ -3582,7 +3582,12 @@ async function pageManager() {
       };
       el.querySelectorAll('[data-view] button').forEach(b => b.onclick = () => {
         haptic();
-        if (b.dataset.v === 'lt') return lightboxHere({ name: E.doc.name, bytes: E.bytes, pdf: E.pdf, pages: order.map(p => ({ i: p.i, rot: p.rot || 0 })) }, () => api.close());
+        if (b.dataset.v === 'lt') {
+          // „Seiten verwalten“ gleitet nach unten weg, der Leuchttisch erscheint dahinter
+          const src = { name: E.doc.name, bytes: E.bytes, pdf: E.pdf, pages: order.map(p => ({ i: p.i, rot: p.rot || 0 })) };
+          api.close();
+          return lightboxHere(src);
+        }
         setView(b.dataset.v);
       });
       render();
