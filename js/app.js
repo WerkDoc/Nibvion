@@ -40,7 +40,7 @@ import { lockSvg, vaultLock } from './vaultlock.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 import { arcMenu, closeArc } from './arcmenu.js';
 
-export const VERSION = '1.113.6';
+export const VERSION = '1.113.7';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -259,6 +259,7 @@ async function renderRecents() {
   const vb = $('btn-view'); if (vb) { vb.innerHTML = icon(flowOn ? 'list' : 'coverflow'); vb.setAttribute('aria-label', flowOn ? 'Als Liste zeigen' : 'Als Cover-Flow zeigen'); vb.classList.toggle('on', flowOn); }
   recentFlow?.destroy(); recentFlow = null;
   list.classList.toggle('flow', flowOn && docs.length > 0);
+  if (flowOn || !docs.length) list.dataset.sig = '';
   if (!docs.length) {
     list.innerHTML = favOnly && all.length
       ? `<div class="empty">${icon('heart')}<b>Noch keine Favoriten</b>Tippe bei einer PDF auf ⋯ → „Zu Favoriten hinzufügen“.</div>`
@@ -280,7 +281,7 @@ async function renderRecents() {
     });
     return;
   }
-  list.innerHTML = docs.map((d, i) => `
+  const html = docs.map((d, i) => `
     <div class="doc-row" data-id="${d.id}" style="animation-delay:${Math.min(i, 8) * 40}ms">
       <div class="doc-thumb" style="background-image:url('${d.thumb || ''}')"></div>
       <button class="doc-info" data-open>
@@ -289,6 +290,11 @@ async function renderRecents() {
       </button>
       <button class="doc-more" data-more aria-label="Mehr">${icon('more')}</button>
     </div>`).join('');
+  // Unverändert (z. B. nach dem Schließen eines PDFs) → Liste stehen lassen, nichts springt
+  if (list.dataset.sig === html && list.querySelector('.doc-row')) return;
+  // Einblend-Animation nur beim ersten Aufbau, nicht bei jeder Aktualisierung
+  list.classList.toggle('calm', !!list.querySelector('.doc-row'));
+  list.innerHTML = html; list.dataset.sig = html;
   list.querySelectorAll('.doc-row').forEach(r => {
     const id = r.dataset.id;
     r.querySelector('[data-open]').onclick = () => openDoc(id);
