@@ -40,7 +40,7 @@ import { lockSvg, vaultLock } from './vaultlock.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 import { arcMenu, closeArc } from './arcmenu.js';
 
-export const VERSION = '1.114.0';
+export const VERSION = '1.115.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
