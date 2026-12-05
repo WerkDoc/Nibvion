@@ -10,6 +10,7 @@ import { visibleDocs, isLockedFolder, isOpenFolder, unlockFolder, leftFolder, lo
 import { springFrames, reducedMotion } from './fx.js';
 import { bindFolderFan } from './folderfan.js';
 import { tidySort, snapRows, springIn, shakeSupported, shakeEnabled, enableShake, disableShake, resumeShake } from './tidy.js';
+import { progBar } from './readprog.js';
 
 export const ID_CATS = [
   { id: 'idcard', label: 'ID-Karte', sub: 'Personalausweis', icon: 'user', c: 'c-blue', sides: 2 },
@@ -331,7 +332,7 @@ function docRows(docs, offset) {
       <div class="doc-thumb" style="background-image:url('${d.thumb || ''}')"></div>
       <button class="doc-info" data-open>
         <div class="doc-name">${d.fav ? `<span class="doc-fav">${icon('heartFill')}</span>` : ''}${esc(d.name)}</div>
-        <div class="doc-meta">${d.tags?.length ? `<span class="doc-tags">${d.tags.map(t => tagC(t) ? `<i style="background:${tagC(t)}"></i>` : '').join('')}</span>` : ''}${fmtDate(d.updated)} · ${fmtSize(d.size || 0)} · ${d.pages || 1} S.</div>
+        <div class="doc-meta">${d.tags?.length ? `<span class="doc-tags">${d.tags.map(t => tagC(t) ? `<i style="background:${tagC(t)}"></i>` : '').join('')}</span>` : ''}${fmtDate(d.updated)} · ${fmtSize(d.size || 0)} · ${d.pages || 1} S.</div>${progBar(d)}
       </button>
       ${sel ? `<span class="sel-ck">${icon('check')}</span>` : `<button class="doc-more" data-more aria-label="Mehr">${icon('more')}</button>`}
     </div>`).join('');

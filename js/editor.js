@@ -17,6 +17,7 @@ import { createPageFlow } from './pageflow.js';
 import { ocrEditItems, releaseEditOcr } from './ocr.js';
 import { beamButton, openBeamer, closeBeamer } from './beamer.js';
 import { initBookmark, ringHtml, setRing } from './bookmark.js';
+import { initReadBar, readInfo, chapterMarks, readPct, wordsPerPage, shouldResume, showResumed, hideResumed } from './readprog.js';
 import { initTabs } from './doctabs.js';
 import { geom, labelBox, linesPath, fillPath, dotsPath, MEASURE_COLOR, DEFAULT_SCALE, ratioScale, calScale, scaleName, approxRatio, PRESETS, UNITS, snapAngle, createLoupe, labelSize, valueOf, fmtLen, fmtArea, pathLen as mLen, polyArea } from './measure.js';
 import { stampDrop, poof, flipCapture, flipPlay, reducedMotion as noMotion, springKeys } from './fx.js';
@@ -151,8 +152,30 @@ function afterOpen(mode, page) {
   E.doc.opened = Date.now(); db.put('docs', E.doc).catch(e => console.warn(e));
   placeOverlays();
   bm.reset();
-  if (!page && mode !== 'pages') setTimeout(() => { if (E.open) bm.offerResume(); }, 450);
+  let resumed = false;
+  if (!page && mode !== 'pages') resumed = autoResume();
+  if (!page && mode !== 'pages' && !resumed) setTimeout(() => { if (E.open) bm.offerResume(); }, 450);
   updPageChip();
+}
+// Letzte Leseposition (Seite, Anteil, Zoom) wiederherstellen und kurz eine Pille zeigen
+function autoResume() {
+  const r = E.doc?.read, n = E.pages.length;
+  if (!shouldResume(E.doc, n)) return false;
+  const doc = E.doc;
+  if (r.zoom && Math.abs(r.zoom - E.zoom) > 0.01) setZoom(r.zoom);
+  restorePos(r);
+  requestAnimationFrame(() => { if (E.doc === doc) restorePos(r); });     // nach dem ersten Layout nachziehen
+  setTimeout(() => {
+    if (!E.open || E.doc !== doc) return;
+    showResumed({ root: $('editor'), page: r.page, pct: readPct(r, n), onStart: () => leap(0, () => jumpTo(0)) });
+  }, 380);
+  return true;
+}
+// Aktuelle Leseposition am Dokument merken (wird mit saveNow gespeichert)
+function noteRead() {
+  if (!E.doc || !E.pages.length || !E.open) return;
+  const h = here(), n = E.pages.length;
+  E.doc.read = { page: h.page, frac: h.frac, zoom: +E.zoom.toFixed(3), pct: +readPct(h, n).toFixed(4), t: Date.now() };
 }
 
 // ======================= Dokument-Tabs =======================
@@ -187,7 +210,7 @@ async function leaveDoc() {
   if (E.dirtyThumb) await updateThumb();
   toggleScrubber(false);
   E.sel = null; hideSelMenu(); E.tsel = null; hideTselBar(); insp?.reset(); stopTts();
-  bm.hidePop(); bm.hideResume();
+  bm.hidePop(); bm.hideResume(); hideResumed(); rt?.hide();
 }
 let switching = null;
 async function switchDoc(id, { mode = null, page = 0 } = {}) {
@@ -297,7 +320,26 @@ function updRing() {
     const m = E.doc?.bookmark;
     setRing($('page-chip').querySelector('.pc-ring'), max > 4 ? sc.scrollTop / max : 1, m && E.pages[m.page] ? Math.min(1, posTop(m) / Math.max(1, max)) : null);
     bm?.sync();
+    updReadBar();
   });
+}
+// Kapitel- & Restlesezeit-Leiste (nur Ansehen, ab 2 Seiten)
+function updReadBar() {
+  if (!rt) return;
+  const n = E.pages.length;
+  if (!E.open || E.mode !== 'view' || n < 2 || E.wpp == null) return rt.hide();
+  if (rtFor !== E.outline) { rtFor = E.outline; rtMarks = E.outline ? chapterMarks(tocFlat()) : null; }
+  rt.set(readInfo(rtMarks, here(), n, E.wpp));
+}
+let rtFor = null, rtMarks = null;
+// Wörter je Seite schätzen: höchstens 3 Seiten, danach page.cleanup() – nie das ganze Buch
+async function loadReadStats() {
+  const pdf = E.pdf, doc = E.doc; E.wpp = null; rt?.hide();
+  if (!pdf || !doc || pdf.numPages < 2) return;
+  await new Promise(r => setTimeout(r, 900));          // erst nach dem ersten Zeichnen
+  if (pdf !== E.pdf) return;
+  try { E.wpp = await wordsPerPage(pdf, doc.id + ':' + (doc.size || 0), () => pdf === E.pdf); } catch { E.wpp = 0; }
+  if (pdf === E.pdf) updRing();
 }
 
 async function loadDocument() {
@@ -313,7 +355,8 @@ async function loadDocument() {
   buildPages();
   crumb('Seiten aufgebaut');
   scrubberReset(E.pdf);
-  loadOutline();
+  loadOutline().then(() => updRing()).catch(() => {});
+  loadReadStats();
   document.dispatchEvent(new CustomEvent('nibvion:doc'));      // Zusatzfunktionen (z. B. Tresor-Vermerk) prüfen das neue PDF
 }
 
@@ -523,7 +566,7 @@ async function closeEditor() {
   $('editor').classList.remove('open'); $('editor').setAttribute('aria-hidden', 'true');
   document.body.classList.remove('in-editor');
   E.sel = null; hideSelMenu(); E.tsel = null; hideTselBar(); insp?.reset(); stopTts();
-  bm.hidePop(); bm.hideResume(); tabs.hide(); pill?.hide(); tloupe?.hide();
+  bm.hidePop(); bm.hideResume(); hideResumed(); rt?.hide(); tabs.hide(); pill?.hide(); tloupe?.hide();
   // Nach der Ausblend-Animation alles freigeben: Seiten-Leinwände, pdf.js-Dokument, PDF-Bytes, Undo-Stapel.
   // Nur wenn inzwischen kein anderes PDF geöffnet wurde (schnelles Schließen → Öffnen).
   const doc = E.doc;
@@ -557,6 +600,7 @@ async function saveNow() {
   clearTimeout(E.saveTimer);
   flushVer();
   if (!E.doc) return;
+  noteRead();
   E.doc.objects = E.objects; E.doc.updated = Date.now();
   await db.put('docs', E.doc);
 }
@@ -835,6 +879,7 @@ function setMode(mode, first) {
   for (const i of live) renderLayer(i);
   if (!first) haptic();
   showToolHint();
+  updReadBar();
 }
 function setTool(id) {
   const t = MODES[E.mode].tools.find(x => x.id === id);
@@ -2975,6 +3020,8 @@ function moreSheet() {
         <button class="row" data-a="spotlight"><span class="row-ic c-orange">${icon('spotlight')}</span><span class="row-main"><span class="row-title">Kernaussagen-Spotlight</span><span class="row-sub">Wichtige Sätze leuchten, Füllsätze verschwimmen · offline</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="lightbox"><span class="row-ic c-amber">${icon('lightbox')}</span><span class="row-main"><span class="row-title">Leuchttisch</span><span class="row-sub">Seiten frei auslegen, vergleichen & neu sammeln</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="explode"><span class="row-ic c-violet">${icon('layers')}</span><span class="row-main"><span class="row-title">3D-Ebenen-Explosion</span><span class="row-sub">Seite in Hintergrund, Bilder, Text, Vektoren & Stempel zerlegen</span></span>${icon('chevronRight')}</button>
+        <button class="row" data-a="booklet"><span class="row-ic c-orange">${icon('book')}</span><span class="row-main"><span class="row-title">Broschüren-Druck (Booklet)</span><span class="row-sub">Als gefaltetes Heft drucken · Seiten in Druck-Reihenfolge auf A4 quer</span></span>${icon('chevronRight')}</button>
+        <button class="row" data-a="deskew"><span class="row-ic c-teal">${icon('rotate')}</span><span class="row-main"><span class="row-title">Begradigen (Deskew)</span><span class="row-sub">Schief gescannte Seiten automatisch gerade drehen</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="fold3d"><span class="row-ic c-orange">${icon('foldSheet')}</span><span class="row-main"><span class="row-title">3D-Falt-Simulator</span><span class="row-sub">Flyer & Klappkarten in 3D falten · S. 1 außen, S. 2 innen</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="arwall"><span class="row-ic c-teal">${icon('arWall')}</span><span class="row-main"><span class="row-title">An der Wand testen (AR-Vorschau)</span><span class="row-sub">Seite live im Kamerabild an die Wand hängen · A4–A1, Rahmen, Foto</span></span>${icon('chevronRight')}</button>
         <button class="row" data-a="vaultnote"><span class="row-ic c-orange">${icon('lock')}</span><span class="row-main"><span class="row-title">Tresor-Vermerk</span><span class="row-sub">Geheime Notiz mit PIN verschlüsselt im PDF verstecken</span></span>${icon('chevronRight')}</button>
@@ -3010,6 +3057,8 @@ function moreSheet() {
         if (a === 'present') return present();
         if (a === 'explode') return explode();
         if (a === 'fold3d') return fold3d();
+        if (a === 'booklet') return bookletHere();
+        if (a === 'deskew') return deskewHere();
         if (a === 'arwall') return arWallHere();
         if (a === 'lens') return toggleLens();
         if (a === 'spotlight') return spotlight();
@@ -3082,6 +3131,7 @@ async function shareSheet() {
       try { return await coverImage(tmp, 220); } finally { setTimeout(() => closePdf(tmp), 300); }
     },
     getBytes: bytes, share: shareBytes, download: downloadBytes,
+    booklet: () => bookletHere(),
   });
 }
 
@@ -3214,6 +3264,38 @@ async function arWallHere() {
   finally { if (temp) setTimeout(() => closePdf(temp), 600); }
 }
 
+// Broschüren-Druck: mit eingebrannten Änderungen, Ergebnis teilen/drucken oder als neues PDF speichern
+async function bookletHere() {
+  const c0 = toolCtxFn?.(); if (!c0 || !E.doc) return;
+  try {
+    await saveNow();
+    const { bookletTool } = await import('./booklet.js');
+    await bookletTool(E.doc, c0, { bytes: exportBytes(), share: shareBytes });
+  } catch (e) { console.error(e); busy(false); toast('Funktion konnte nicht geladen werden', true); }
+}
+// Begradigen: Original-Bytes (Anmerkungen bleiben als bewegliche Objekte erhalten)
+async function deskewHere(page = currentPage()) {
+  const c0 = toolCtxFn?.(); if (!c0 || !E.doc) return;
+  try {
+    await saveNow();
+    const { deskewTool } = await import('./deskew.js');
+    const doc = E.doc;
+    await deskewTool(doc, c0, {
+      page, bytes: E.bytes,
+      async onApply(out, { copy }) {
+        if (copy) {
+          const id = await c0.saveNewDoc(out, doc.name.replace(/\.pdf$/i, '') + ' (Begradigt).pdf', doc.folder ? { folder: doc.folder, idCat: doc.idCat } : {});
+          await c0.renderRecents?.();
+          return c0.openDoc(id);
+        }
+        if (E.doc !== doc) return;
+        const at = here();
+        await viewerApi().replaceBytes(out, 'Begradigt');
+        E.dirtyThumb = true; restorePos(at);
+      },
+    });
+  } catch (e) { console.error(e); busy(false); toast('Funktion konnte nicht geladen werden', true); }
+}
 async function fold3d() {
   if (!E.pdf || !E.doc) return;
   E.sel = null; hideSelMenu(); clearTsel();
@@ -3399,7 +3481,7 @@ async function pageManager() {
   sheet({
     title: 'Seiten verwalten',
     html: `<div class="pm-bar"><p class="pm-tip" data-tip></p><div class="seg pm-view" data-view><button data-v="grid">${icon('grid')}Raster</button><button data-v="flow">${icon('coverflow')}Cover-Flow</button><button data-v="lt" aria-label="Leuchttisch">${icon('lightbox')}<span class="pm-lt">Leuchttisch</span></button></div></div>
-      <div class="pm-tools"><button class="chip" data-findblank>${icon('pageBlank')} Leere Seiten finden</button><button class="chip" data-duplex>${icon('duplex')} Duplex sortieren</button><button class="chip" data-extract>${icon('split')} Seitenbereiche extrahieren</button></div>
+      <div class="pm-tools"><button class="chip" data-findblank>${icon('pageBlank')} Leere Seiten finden</button><button class="chip" data-duplex>${icon('duplex')} Duplex sortieren</button><button class="chip" data-extract>${icon('split')} Seitenbereiche extrahieren</button><button class="chip" data-deskew>${icon('rotate')} Auto-Begradigen</button></div>
       <div class="page-grid no-swipe" data-grid></div>
       <div class="pm-flow" data-flow hidden></div>
       <div class="btn-row"><button class="btn" data-blank>${icon('plus')} Leere Seite</button><button class="btn primary" data-ok>${icon('check')} Übernehmen</button></div>`,
@@ -3422,6 +3504,12 @@ async function pageManager() {
             toast(`${del.size} ${del.size === 1 ? 'Seite' : 'Seiten'} entfernt – zum Speichern „Übernehmen“`);
           },
         });
+      };
+      el.querySelector('[data-deskew]').onclick = () => {
+        haptic();
+        const dirty = blank || order.length !== E.infos.length || order.some((p, k) => p.i !== k || p.rot);
+        if (dirty) return toast('Erst „Übernehmen“ tippen – dann begradigen', true);
+        api.close(); setTimeout(() => deskewHere(currentPage()), 260);
       };
       el.querySelector('[data-extract]').onclick = async () => {
         haptic();
@@ -3620,7 +3708,7 @@ async function pageManager() {
 
 // ======================= Verkabelung =======================
 let insp = null;
-let bm = null, tabs = null, pill = null;
+let bm = null, tabs = null, pill = null, rt = null;
 export function initEditor() {
   $('page-chip').insertAdjacentHTML('afterbegin', ringHtml());
   hydrateIcons($('editor'));
@@ -3629,6 +3717,7 @@ export function initEditor() {
     setMark: saveMark, jump: m => leap(m.page, () => jumpMark(m)), onChange: updRing,
   });
   pill = createBackPill({ root: $('editor'), icon, haptic, back: m => { bm.hideResume(); jumpMark(m); } });
+  rt = initReadBar({ root: $('editor'), onTap: () => tocSheet() });
   tabs = initTabs({
     root: $('editor'), list: () => T.list, current: () => E.doc?.id,
     open: id => switchDoc(id), close: closeTab, add: () => docPicker ? docPicker() : toast('Nicht verfügbar'),

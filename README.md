@@ -5,6 +5,9 @@ Eigene PDF-App für RepairMobile – ohne Werbung, ohne Abo, alles lokal auf dem
 
 ## Funktionen (v1.5)
 - **Ansehen** – Zoom (Pinch, Doppeltipp, +/-), mehrere Seiten, Stoff-Lesezeichen (ziehen oder antippen) mit Fortschrittsring und „Weiter bei Seite …“, bis zu 4 Dokumente als Tabs
+- **Lese-Fortschritt & Kapitel-Zeit** – letzte Seite, Zoom und Prozent je Dokument gemerkt; beim Öffnen „Fortgesetzt ab Seite X (Y %)“ mit „Zum Anfang“; dünner Fortschrittsbalken in Zuletzt & Dateien; Leiste mit Kapitel, Restlesezeit (220 Wörter/Min., Stichprobe aus 3 Seiten) und Gesamt-Prozent – Tippen öffnet das Inhaltsverzeichnis
+- **Broschüren-Druck (Booklet)** – Ausschießen für Sattelheftung: auffüllen auf ein Vielfaches von 4, je 2 Seiten auf A4 quer in Druck-Reihenfolge, Duplex kurze/lange Kante, Bindung links/rechts, Bundsteg, Schnitt- & Faltmarken, Falt-Vorschau der ersten zwei Bögen
+- **Begradigen (Deskew)** – Schräglage per Projektionsprofil erkennen (±10°, 0,1° genau), Vorher/Nachher mit Hilfsgitter, Feinregler, aktuelle oder alle Seiten; auch in „Seiten verwalten“ als „Auto-Begradigen“
 - **Teilen** – Teilen-Dialog mit schwebender 3D-Kippkarte der ersten Seite (Finger oder Neigung), auch in der Dokument-Info
 - **Bearbeiten** – vorhandenen Text antippen und ändern (Hintergrund & Farbe werden übernommen), neuen Text, Bilder einfügen, Bereiche abdecken
 - **Kommentieren** – Markieren, Unterstreichen, Durchstreichen, Notizen
