@@ -12,6 +12,7 @@ import { bindFolderFan } from './folderfan.js';
 import { folderIcon } from './magnet.js';
 import { tidySort, snapRows, springIn, shakeSupported, shakeEnabled, enableShake, disableShake, resumeShake } from './tidy.js';
 import { progBar } from './readprog.js';
+import { navSnap, navPlay } from './navslide.js';
 
 export const ID_CATS = [
   { id: 'idcard', label: 'ID-Karte', sub: 'Personalausweis', icon: 'user', c: 'c-blue', sides: 2 },
@@ -108,7 +109,13 @@ function closeSearch() {
 /** Tab „Dateien“ verlassen → offenen gesperrten Ordner wieder sperren */
 export function leaveFiles() { if (cur) folderChain(cur).forEach(leftFolder); closeSearch(); }
 
-export function openFolder(id, cat = null) { cur = id; curCat = cat; renderFiles(); }
+export function openFolder(id, cat = null) { if (id !== cur || cat !== curCat) navFrom = navKey(), navDir = id && (cur == null || id !== cur || cat) ? 1 : -1; cur = id; curCat = cat; renderFiles(); }
+
+// Sanfter Push/Pop beim Öffnen/Schließen von Ordnern (js/navslide.js).
+// Scroll-Position je Ebene merken: zurück landet man wieder dort, wo man war.
+let navDir = 0, navFrom = null;
+const navScroll = new Map();
+const navKey = () => `${cur || ''}|${curCat || ''}`;
 
 // Mehrere Aufrufe kurz hintereinander (Import, Cloud, Sperre …) → nur ein Aufbau gleichzeitig,
 // danach höchstens ein weiterer mit dem neuesten Stand (statt n-mal alle Dokumente zu laden)
@@ -124,7 +131,22 @@ export function renderFiles() {
 async function renderFilesNow() {
   const list = $('files-list'), head = $('files-head');
   if (!list) return;
+  const dir = navDir, fromKey = navFrom; navDir = 0; navFrom = null;
   const [fs, docs] = await Promise.all([folders(), liveDocs()]);
+  // Übergang: Abbild der alten Seite sichern, bevor neu geschrieben wird (nur auf dem sichtbaren Tab)
+  const view = $('view-files');
+  const snap = dir && view?.classList.contains('active') ? navSnap(view, [head, $('files-search'), list]) : null;
+  if (dir && fromKey != null) navScroll.set(fromKey, list.scrollTop);
+  try { await renderBody(list, head, fs, docs); }
+  finally {
+    if (dir) {
+      list.scrollTop = dir > 0 ? 0 : (navScroll.get(navKey()) || 0);
+      if (dir < 0) navScroll.delete(fromKey);
+      navPlay(snap, dir);
+    }
+  }
+}
+async function renderBody(list, head, fs, docs) {
   let folder = cur && fs.find(f => f.id === cur);
   if (cur && (!folder || !isOpenFolder(cur))) { cur = null; curCat = null; folder = null; sel = null; }
   const sortDocs = a => tidy ? tidySort(a, tidy) : a.sort((x, y) => (y.updated || 0) - (x.updated || 0));
@@ -191,7 +213,7 @@ async function renderFilesNow() {
     <button class="fl-hb" data-fm aria-label="Mehr">${icon('more')}</button>`;
   if (!sel) {
     // Zurück: Kategorie → Ordner → übergeordneter Ordner → Dateien
-    head.querySelector('[data-back]').onclick = () => { haptic(); filt = null; if (curCat) curCat = null; else { const was = cur; cur = parentOf(folder, fs); leftFolder(was); } renderFiles(); };
+    head.querySelector('[data-back]').onclick = () => { haptic(); filt = null; navFrom = navKey(); navDir = -1; if (curCat) curCat = null; else { const was = cur; cur = parentOf(folder, fs); leftFolder(was); } renderFiles(); };
     head.querySelector('[data-fm]').onclick = () => cat ? catAdd(folder, cat) : folderMenu(folder);
   }
   bindHead(head);
@@ -207,7 +229,7 @@ async function renderFilesNow() {
     list.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => {
       haptic();
       const c = idCat(b.dataset.cat);
-      if (n(c.id)) { curCat = c.id; renderFiles(); } else ctx.captureId(folder, c);
+      if (n(c.id)) { navFrom = navKey(); navDir = 1; curCat = c.id; renderFiles(); } else ctx.captureId(folder, c);
     });
     list.querySelector('[data-plus]').onclick = () => addIdSheet(folder);
     return;

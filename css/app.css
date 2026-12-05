@@ -3999,3 +3999,14 @@ body:not(.in-editor) .rt-bar { display: none; }
 .rp-pill button { padding: 7px 12px; border-radius: 16px; background: var(--grad); color: #fff; font-weight: 700; font-size: 13px; }
 .rp-pill button:active { transform: scale(.94); }
 @media (prefers-reduced-motion: reduce) { .rt-bar, .rp-pill { transition: opacity .2s; } }
+
+/* ================= v1.119 – Sanfter Ordner-Wechsel (Push/Pop, js/navslide.js) ================= */
+.nav-ghost { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; background: var(--bg); pointer-events: none; overflow: hidden; will-change: transform, opacity; }
+.nav-ghost > * { flex-shrink: 0; }
+.nav-ghost > .scroll { flex: 1; flex-shrink: 1; overflow: hidden; }
+.view.nav-run .nav-layer { position: relative; background: var(--bg); will-change: transform; }
+.view.nav-push .nav-layer { z-index: 2; }
+.view.nav-push .nav-layer.scroll { box-shadow: -18px 0 36px -18px rgba(15,23,42,.28); }
+.view.nav-push .nav-layer.topbar { box-shadow: -18px 0 36px -18px rgba(15,23,42,.28); }
+.view.nav-pop .nav-ghost { z-index: 3; box-shadow: -18px 0 36px -18px rgba(15,23,42,.28); }
+.view.nav-pop .nav-layer { z-index: 0; }
