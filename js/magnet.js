@@ -87,6 +87,10 @@ export function magnetDrag(row, doc, touch, { rows, onDone }) {
     const inner = card.firstElementChild;
     const zone = deleteZone(rm);
     let del = false;
+    // Sog in den Ordner: P (0…1) wächst langsam, solange der Finger auf der Ordnerzeile ist (Pille driftet
+    // zum Icon und schrumpft); verlässt der Finger die Zeile, zieht sie sich ebenso weich wieder heraus.
+    let P = 0, sk = null;
+    const SUCK_IN = 1.1, SUCK_OUT = 2.4, SUCK_MAX = 0.8, SUCK_S = 0.3;
 
     // Zustand der Federn: Position, Drehung, Größe (+ Geschwindigkeiten)
     const S = { x: home.x, y: home.y, vx: 0, vy: 0, r: 0, vr: 0, s: 0.97, vs: 0 };
@@ -116,8 +120,15 @@ export function magnetDrag(row, doc, touch, { rows, onDone }) {
     const tick = now => {
       raf = 0; if (done) return;
       const dt = Math.min(0.034, Math.max(0.001, (now - (last || now - 16)) / 1000)); last = now;
-      const [gx, gy] = goal();
+      let [gx, gy] = goal();
       if (rm) { S.x = gx; S.y = gy; S.r = 0; S.s = 1; render(); return; }
+      // Sog: erst aus dem alten Ordner heraus, dann in den neuen hinein
+      let want = 0;
+      if (hit && !del && (hit === sk || !sk || P < 0.04)) { sk = hit; want = 1; }
+      P += (want - P) * (1 - Math.exp(-(want > P ? SUCK_IN : SUCK_OUT) * dt));
+      if (P < 0.002 && !want) { P = 0; sk = null; }
+      const e = P * SUCK_MAX;
+      if (sk) { gx += (sk.cx + 4 - gx) * e; gy += (sk.cy - 4 - gy) * e; }
       [S.x, S.vx] = step(S.x, S.vx, gx, FOLLOW, dt);
       [S.y, S.vy] = step(S.y, S.vy, gy, FOLLOW, dt);
       // Neigung aus der Bewegung (wie ein Blatt in der Hand) + Lehne zum Ordner
@@ -125,7 +136,9 @@ export function magnetDrag(row, doc, touch, { rows, onDone }) {
       [S.r, S.vr] = step(S.r, S.vr, tr, TURN, dt);
       // Anheben: kurz größer (1.06) und dann ruhig 1.03; über dem Ordner 0.95
       const lifted = now - t0 < 260 ? 1.06 : 1.03;
-      [S.s, S.vs] = step(S.s, S.vs, del ? 0.92 : hit ? 0.95 : lifted, SIZE, dt);
+      const sz = del ? 0.92 : hit ? 0.95 : lifted;
+      [S.s, S.vs] = step(S.s, S.vs, sz + (SUCK_S - sz) * P, SIZE, dt);
+      card.style.opacity = (1 - 0.1 * P).toFixed(3);
       render();
       raf = requestAnimationFrame(tick);
     };
@@ -216,9 +229,9 @@ export function magnetDrag(row, doc, touch, { rows, onDone }) {
       // ---- Einsaugen: Bogen über den Ordner, dann ins offene Icon ----
       const r = tg.row;
       const moved = commitMove(doc, tg.id);
-      const FLY = rm ? 0 : 640;
+      const FLY = rm ? 0 : Math.round(640 - 300 * P);           // schon halb eingesogen → Rest schneller
       if (!rm) {
-        const ax = tg.cx + (S.x - tg.cx) * 0.35, ay = Math.min(S.y, tg.cy) - 46;   // Scheitel des Bogens
+        const ax = tg.cx + (S.x - tg.cx) * 0.35, ay = Math.min(S.y, tg.cy) - 46 * (1 - P * 0.85);   // Scheitel des Bogens (flacher, wenn schon eingesogen)
         const pts = 24, frames = [];
         for (let k = 0; k <= pts; k++) {
           const t = k / pts, e = 1 - Math.pow(1 - t, 2.2);                            // sanft beschleunigt einsetzen, weich landen
@@ -226,7 +239,8 @@ export function magnetDrag(row, doc, touch, { rows, onDone }) {
           const x = u * u * S.x + 2 * u * e * ax + e * e * tg.cx;                       // quadratische Bézier-Kurve
           const y = u * u * S.y + 2 * u * e * ay + e * e * (tg.cy + 2);
           const s = S.s * (1 - e) + 0.06 * e, rot = S.r * (1 - e) + 8 * e * (1 - e) * 2;
-          frames.push({ transform: tf(x, y, rot, s), opacity: t < 0.72 ? 1 : 1 - (t - 0.72) / 0.28, offset: t });
+          const o0 = 1 - 0.1 * P;
+          frames.push({ transform: tf(x, y, rot, s), opacity: t < 0.72 ? o0 : o0 * (1 - (t - 0.72) / 0.28), offset: t });
         }
         frames[0].transform = from;
         card.animate(frames, { duration: FLY, easing: 'linear', fill: 'forwards' });
