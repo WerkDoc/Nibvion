@@ -151,16 +151,35 @@ export function promptDlg(title, value = '', okLabel = 'Speichern', placeholder 
 
 // ---------- Tastatur (iOS) ----------
 if (window.visualViewport) {
+  const vv = window.visualViewport;
+  // Fokussiertes Feld im Fenster sichtbar halten – nur das Fenster selbst scrollen und nur, wenn
+  // das Feld wirklich verdeckt ist. (Früher scrollIntoView bei jedem Viewport-Ereignis: das schob
+  // die ganze Seite mit und ließ die Maske beim Antippen eines Feldes springen.)
+  let fitT = 0;
+  const fit = () => {
+    clearTimeout(fitT);
+    fitT = setTimeout(() => {
+      const a = document.activeElement, sh = a?.closest?.('.sheet');
+      if (!sh || !document.documentElement.classList.contains('kb-open')) return;
+      const r = a.getBoundingClientRect(), s = sh.getBoundingClientRect();
+      const top = Math.max(s.top, vv.offsetTop) + 12, bot = Math.min(s.bottom, vv.offsetTop + vv.height) - 12;
+      const d = r.top < top ? r.top - top : r.bottom > bot ? Math.min(r.bottom - bot, r.top - top) : 0;
+      if (Math.abs(d) > 1) sh.scrollBy({ top: d, behavior: reducedMotion() ? 'auto' : 'smooth' });
+    }, 280);                                   // erst wenn Tastatur & Fenster angekommen sind
+  };
+  let wasOpen = false;
   const upd = () => {
-    const vv = window.visualViewport;
-    const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+    const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
     document.documentElement.style.setProperty('--kb', kb + 'px');
     document.documentElement.style.setProperty('--vvh', Math.round(vv.height) + 'px');
-    document.documentElement.classList.toggle('kb-open', kb > 0);
-    if (kb > 0) setTimeout(() => { const a = document.activeElement; if (a && a.closest?.('.sheet')) a.scrollIntoView({ block: 'center' }); }, 60);
+    const open = kb > 0;
+    document.documentElement.classList.toggle('kb-open', open);
+    if (open && !wasOpen) fit();
+    wasOpen = open;
   };
-  visualViewport.addEventListener('resize', upd);
-  visualViewport.addEventListener('scroll', upd);
+  vv.addEventListener('resize', upd);
+  vv.addEventListener('scroll', upd);
+  document.addEventListener('focusin', e => { if (wasOpen && e.target.closest?.('.sheet')) fit(); });
 }
 
 // ---------- iOS: Seite nach der Tastatur zurücksetzen ----------
