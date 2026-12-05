@@ -143,6 +143,14 @@ function buildDock(host, { folders, tags, trash = false }) {
       for (const it of items) { const d = Math.hypot(it.x - x, it.y - y); if (d < it.r + 22 && d < bd) { bd = d; best = it; } }
       return best;
     },
+    /** Sog-Feld: nächstes Fach + Stärke 0…1 (weich ansteigend ab ~70 px Abstand, voll im Fach) */
+    field(x, y) {
+      let best = null, bd = Infinity;
+      for (const it of items) { const d = Math.hypot(it.x - x, it.y - y); if (d < it.r + 70 && d < bd) { bd = d; best = it; } }
+      if (!best) return null;
+      const a = best.r + 70, b = best.r * 0.5, u = clamp((a - bd) / (a - b), 0, 1);
+      return { it: best, k: u * u * (3 - 2 * u) };
+    },
     /** Fach in Wurfrichtung: kleinster Winkel zwischen Geschwindigkeit und Richtung zum Fach */
     aim(x, y, v) {
       const sp = Math.hypot(v.x, v.y); if (sp < 520 || v.y < 120) return null;
@@ -221,10 +229,12 @@ function cardHtml(d) {
 /** Karte loslassen: Fach treffen, in Wurfrichtung fliegen oder zurückfedern */
 async function release(S, card, dock, v, home, finger, beforeFly, { onMiss } = {}) {
   const reduced = reducedMotion();
-  let t = (finger && dock.at(finger.x, finger.y)) || dock.at(S.x, S.y) || dock.aim(S.x, S.y, v);
+  // Finger über einem Fach – oder die Karte hängt schon halb im Sog eines Fachs – sonst Wurfrichtung
+  let t = (finger && dock.at(finger.x, finger.y)) || finger?.suck || dock.aim(S.x, S.y, v);
   dock.hover(null);
   if (!t) {
-    if (reduced) { S.x = home.x; S.y = home.y; S.rot = 0; S.s = home.s ?? 1; S.paint(); return null; }
+    if (reduced) { S.x = home.x; S.y = home.y; S.rot = 0; S.s = home.s ?? 1; S.o = 1; S.paint(); return null; }
+    if (!home.fade) S.o = 1;
     S.vx = v.x * 0.5; S.vy = v.y * 0.5;
     // home.fade: Karte blendet beim Zurückgleiten aus (Liste) – sie „landet“ in der Zeile statt dort zu warten
     await S.springTo(home.x, home.y, home.fade ? GLIDE : BACK, { endScale: home.s ?? 1, fade: home.fade ? 0.45 : false, eps: home.fade ? 5 : 1.5, onStep: onMiss });
@@ -256,23 +266,35 @@ function dragLoop(S, card, dock, touch0, { onEnd, lift = 1.04 }) {
   // Position, Neigung und Größe hängen an Federn → die Karte zieht weich nach, nichts springt.
   let ox = S.x - touch0.clientX, oy = S.y - touch0.clientY, fx = touch0.clientX, fy = touch0.clientY;
   let raf = 0, last = 0, ended = false, vr = 0, vs = 0;
-  const t0 = performance.now(), ch = card.offsetHeight || 200;   // Kartenhöhe einmal messen
+  // Sog: P (0…1) wächst langsam, solange der Finger auf/nahe einem Fach ist – die Karte driftet hinein und
+  // schrumpft; weg vom Fach wird sie ebenso weich wieder herausgezogen. sk = Fach, das gerade saugt.
+  let P = 0, sk = null;
+  const SUCK_IN = 1.1, SUCK_OUT = 2.4, SUCK_MAX = 0.78, SUCK_S = 0.32;
+  const t0 = performance.now();
   S.vx = 0; S.vy = 0;
   tr.add(fx, fy);
   const tick = now => {
     raf = 0; if (ended) return;
     const dt = clamp((now - (last || now - 16)) / 1000, 0.001, 0.034); last = now;
     const k = Math.pow(0.87, dt * 60); ox *= k; oy *= k;
-    const hot = dock.at(fx, fy) || dock.at(S.x, S.y);
-    dock.hover(hot);
+    dock.hover(dock.at(fx, fy));                   // Leuchten folgt direkt dem Finger
     if (reduced) { S.x = fx + ox; S.y = fy + oy; S.rot = 0; S.s = lift; S.paint(); return; }
-    let gx = fx + ox, gy = fy + oy, lean = 0;
-    // Über dem roten „×“: Karte rückt magnetisch mittig darüber, das „×“ bleibt sichtbar
-    if (hot?.kind === 'x') { gx = hot.x + (gx - hot.x) * 0.35; gy = Math.min(gy, hot.y - hot.r * 1.2 - ch * S.s / 2 - 8); lean = clamp((hot.x - S.x) * 0.05, -6, 6); }
+    const fd = dock.field(fx, fy);
+    // anderes Fach in Reichweite: erst aus dem alten heraus, dann ins neue hinein
+    let want = 0;
+    if (fd && (fd.it === sk || !sk || P < 0.04)) { sk = fd.it; want = fd.k; }
+    P += (want - P) * (1 - Math.exp(-(want > P ? SUCK_IN : SUCK_OUT) * dt));
+    if (P < 0.002 && !want) { P = 0; sk = null; }
+    const e = P * SUCK_MAX;
+    let gx = fx + ox, gy = fy + oy;
+    if (sk) { gx += (sk.x - gx) * e; gy += (sk.y - gy) * e; }
+    const lean = sk ? clamp((sk.x - S.x) * 0.04, -8, 8) * P : 0;
     [S.x, S.vx] = fstep(S.x, S.vx, gx, FOLLOW, dt);
     [S.y, S.vy] = fstep(S.y, S.vy, gy, FOLLOW, dt);
-    [S.rot, vr] = fstep(S.rot, vr, clamp(S.vx * 0.012, -14, 14) + lean, TURN, dt);   // kippt wie ein Blatt in der Hand
-    [S.s, vs] = fstep(S.s, vs, hot ? lift * 0.9 : now - t0 < 260 ? lift * 1.05 : lift, SIZE, dt);
+    [S.rot, vr] = fstep(S.rot, vr, clamp(S.vx * 0.012, -14, 14) * (1 - P * 0.6) + lean, TURN, dt);   // kippt wie ein Blatt in der Hand
+    const base = now - t0 < 260 ? lift * 1.05 : lift;
+    [S.s, vs] = fstep(S.s, vs, base + (SUCK_S - base) * P, SIZE, dt);
+    S.o = 1 - 0.12 * P;
     S.paint();
     raf = requestAnimationFrame(tick);
   };
@@ -294,7 +316,7 @@ function dragLoop(S, card, dock, touch0, { onEnd, lift = 1.04 }) {
     removeEventListener('pointermove', pm); removeEventListener('pointerup', pu);
     document.removeEventListener('visibilitychange', vis);
     cancelAnimationFrame(raf); raf = 0; card.classList.remove('drag');
-    onEnd(tr.v(), { x: fx, y: fy });
+    onEnd(tr.v(), { x: fx, y: fy, suck: P > 0.4 ? sk : null });
   }
   card.classList.add('drag');
   run();
