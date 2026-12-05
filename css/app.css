@@ -4010,3 +4010,16 @@ body:not(.in-editor) .rt-bar { display: none; }
 .mgd-in::before { content: ''; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; opacity: 0; box-shadow: 0 0 0 1.5px rgba(239, 68, 68, .7), 0 10px 26px -6px rgba(239, 68, 68, .4); transition: opacity .3s ease; }
 .mgd-card.del .mgd-in::before { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .mg-del-b, .mg-del.show .mg-del-b, .mg-del-c, .mg-del-c::before, .mg-del-c::after, .mgd-in::before { transition: none; } .mg-del.gulp .mg-del-c { animation: none; } }
+
+/* ---------- v1.122 – Rotes „×“ im Schnips-Fächer (js/flick.js) ---------- */
+.fk-del b { position: relative; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: rgba(239, 68, 68, .9); color: #fff; box-shadow: 0 6px 16px rgba(0, 0, 0, .35); }
+.fk-del b::before, .fk-del b::after { content: ''; position: absolute; inset: 0; border-radius: inherit; opacity: 0; transition: opacity .25s ease; }
+.fk-del b::before { background: #DC2626; }
+.fk-del b::after { box-shadow: 0 8px 24px rgba(239, 68, 68, .5), 0 0 0 6px rgba(239, 68, 68, .16); }
+.fk-del svg { position: relative; z-index: 1; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
+.fk-t.fk-del.hot b { transform: scale(1.18); box-shadow: 0 6px 16px rgba(0, 0, 0, .35); }
+.fk-t.fk-del.hot b::before, .fk-t.fk-del.hot b::after { opacity: 1; }
+.fk-t.fk-del.hit b { animation: fk-del-pulse .4s cubic-bezier(.22, 1, .36, 1); }
+@keyframes fk-del-pulse { 0% { transform: scale(1.18); } 40% { transform: scale(1.34); } 100% { transform: scale(1); } }
+.fk-card.drag.del { box-shadow: 0 0 0 .5px rgba(255,255,255,.18), 0 30px 60px rgba(0,0,0,.55), 0 0 0 3px rgba(239, 68, 68, .6); }
+@media (prefers-reduced-motion: reduce) { .fk-t.fk-del.hit b { animation: none; } }

@@ -15,6 +15,7 @@
 import { db } from './db.js';
 import { icon } from './icons.js';
 import { haptic, esc, fmtDate, reducedMotion } from './ui.js';
+import { moveToTrash, restoreFromTrash } from './trash.js';
 
 // ---------------------------------------------------------------------------------
 // Physik
@@ -91,16 +92,17 @@ function body(el, x, y) {
 // ---------------------------------------------------------------------------------
 // Ziel-Fächer (Dock)
 // ---------------------------------------------------------------------------------
-function buildDock(host, { folders, tags }) {
+function buildDock(host, { folders, tags, trash = false }) {
   const el = document.createElement('div');
   el.className = 'fk-dock';
   el.innerHTML = `<div class="fk-fan"></div>
     ${folders.map(f => `<button class="fk-t fk-f" data-k="f:${f.id}" style="${f.c ? `--fc:${f.c}` : ''}"><span class="fk-ic">${icon(f.icon || 'folder')}${f.locked ? `<i class="fk-lk">${icon('lock')}</i>` : ''}</span><small>${esc(f.name)}</small></button>`).join('')}
-    ${tags.map(t => `<button class="fk-t fk-tag" data-k="t:${t.id}" style="--tc:${t.c}" aria-label="Farb-Tag ${esc(t.label)}"><i></i></button>`).join('')}`;
+    ${tags.map(t => `<button class="fk-t fk-tag" data-k="t:${t.id}" style="--tc:${t.c}" aria-label="Farb-Tag ${esc(t.label)}"><i></i></button>`).join('')}
+    ${trash ? `<button class="fk-t fk-del" data-k="x:trash" aria-label="Löschen"><b><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></b></button>` : ''}`;
   host.appendChild(el);
   const items = [...el.querySelectorAll('.fk-t')].map(n => {
     const [kind, id] = n.dataset.k.split(':');
-    return { n, kind, id, ref: kind === 'f' ? folders.find(f => f.id === id) : tags.find(t => t.id === id), x: 0, y: 0, r: 30 };
+    return { n, kind, id, ref: kind === 'f' ? folders.find(f => f.id === id) : kind === 't' ? tags.find(t => t.id === id) : { label: 'Löschen' }, x: 0, y: 0, r: 30 };
   });
   // Halbkreis: Mittelpunkt knapp unter dem unteren Rand; außen Ordner, innen Tags
   const layout = () => {
@@ -121,6 +123,13 @@ function buildDock(host, { folders, tags }) {
     const tile = fs.length > 8 ? 44 : 52;
     el.style.setProperty('--tile', tile + 'px');
     fs.forEach(i => i.r = tile * 0.72); ts.forEach(i => i.r = 24);
+    // Rotes „×“ in der Nabe des Fächers (unter dem Farb-Ring)
+    const xs = items.filter(i => i.kind === 'x');
+    xs.forEach(it => {
+      it.x = cx; it.y = cy - Math.max(36, R2 * 0.36); it.r = 26;
+      it.n.style.transform = `translate3d(${it.x.toFixed(1)}px,${it.y.toFixed(1)}px,0) translate(-50%,-50%)`;
+      it.n.style.setProperty('--d', `${ts.length * 22 + 60}ms`);
+    });
   };
   layout();
   addEventListener('resize', layout);
@@ -139,6 +148,7 @@ function buildDock(host, { folders, tags }) {
       const sp = Math.hypot(v.x, v.y); if (sp < 520 || v.y < 120) return null;
       let best = null, ba = Infinity;
       for (const it of items) {
+        if (it.kind === 'x') continue;                 // Löschen nur durch gezieltes Ablegen, nie durch Schnipsen
         const dx = it.x - x, dy = it.y - y, d = Math.hypot(dx, dy) || 1;
         const cos = (dx * v.x + dy * v.y) / (d * sp), ang = Math.acos(Math.max(-1, Math.min(1, cos)));
         // nahe Fächer dürfen etwas schräger getroffen werden
@@ -150,7 +160,9 @@ function buildDock(host, { folders, tags }) {
     hover(it) {
       if (it === hot) return;
       hot?.n.classList.remove('hot'); hot = it; it?.n.classList.add('hot');
-      if (it) haptic();
+      el.parentNode?.querySelector('.fk-card.drag')?.classList.toggle('del', it?.kind === 'x');
+      if (it?.kind === 'x') { try { navigator.vibrate && navigator.vibrate(12); } catch {} }
+      else if (it) haptic();
     },
     hit(it) {
       it.n.classList.remove('hit'); void it.n.offsetWidth; it.n.classList.add('hit');
@@ -164,6 +176,10 @@ function buildDock(host, { folders, tags }) {
 // Ablegen + Rückgängig
 // ---------------------------------------------------------------------------------
 async function commit(doc, target) {
+  if (target.kind === 'x') {                       // Papierkorb (30 Tage wiederherstellbar)
+    await moveToTrash(doc.id);
+    return async () => { await restoreFromTrash(doc.id); };
+  }
   const before = { folder: doc.folder, idCat: doc.idCat, tags: doc.tags ? [...doc.tags] : undefined };
   if (target.kind === 'f') { if (target.id) doc.folder = target.id; else delete doc.folder; delete doc.idCat; }
   else {
@@ -194,7 +210,7 @@ function undoToast(text, undo, after) {
 export { undoToast };
 /** Dokument in Ordner verschieben (id '' = ohne Ordner); gibt die Rückgängig-Funktion zurück */
 export const commitMove = (doc, id) => commit(doc, { kind: 'f', id });
-const label = t => t.kind === 'f' ? (t.id ? `In „${t.ref.name}“ verschoben` : 'Aus dem Ordner genommen') : `Farb-Tag ${t.ref.label}`;
+const label = t => t.kind === 'x' ? 'Dokument gelöscht' : t.kind === 'f' ? (t.id ? `In „${t.ref.name}“ verschoben` : 'Aus dem Ordner genommen') : `Farb-Tag ${t.ref.label}`;
 
 function cardHtml(d) {
   return `<div class="fk-in"><div class="fk-th" style="background-image:url('${d.thumb || ''}')"></div>
@@ -240,7 +256,7 @@ function dragLoop(S, card, dock, touch0, { onEnd, lift = 1.04 }) {
   // Position, Neigung und Größe hängen an Federn → die Karte zieht weich nach, nichts springt.
   let ox = S.x - touch0.clientX, oy = S.y - touch0.clientY, fx = touch0.clientX, fy = touch0.clientY;
   let raf = 0, last = 0, ended = false, vr = 0, vs = 0;
-  const t0 = performance.now();
+  const t0 = performance.now(), ch = card.offsetHeight || 200;   // Kartenhöhe einmal messen
   S.vx = 0; S.vy = 0;
   tr.add(fx, fy);
   const tick = now => {
@@ -250,9 +266,12 @@ function dragLoop(S, card, dock, touch0, { onEnd, lift = 1.04 }) {
     const hot = dock.at(fx, fy) || dock.at(S.x, S.y);
     dock.hover(hot);
     if (reduced) { S.x = fx + ox; S.y = fy + oy; S.rot = 0; S.s = lift; S.paint(); return; }
-    [S.x, S.vx] = fstep(S.x, S.vx, fx + ox, FOLLOW, dt);
-    [S.y, S.vy] = fstep(S.y, S.vy, fy + oy, FOLLOW, dt);
-    [S.rot, vr] = fstep(S.rot, vr, clamp(S.vx * 0.012, -14, 14), TURN, dt);          // kippt wie ein Blatt in der Hand
+    let gx = fx + ox, gy = fy + oy, lean = 0;
+    // Über dem roten „×“: Karte rückt magnetisch mittig darüber, das „×“ bleibt sichtbar
+    if (hot?.kind === 'x') { gx = hot.x + (gx - hot.x) * 0.35; gy = Math.min(gy, hot.y - hot.r * 1.2 - ch * S.s / 2 - 8); lean = clamp((hot.x - S.x) * 0.05, -6, 6); }
+    [S.x, S.vx] = fstep(S.x, S.vx, gx, FOLLOW, dt);
+    [S.y, S.vy] = fstep(S.y, S.vy, gy, FOLLOW, dt);
+    [S.rot, vr] = fstep(S.rot, vr, clamp(S.vx * 0.012, -14, 14) + lean, TURN, dt);   // kippt wie ein Blatt in der Hand
     [S.s, vs] = fstep(S.s, vs, hot ? lift * 0.9 : now - t0 < 260 ? lift * 1.05 : lift, SIZE, dt);
     S.paint();
     raf = requestAnimationFrame(tick);
@@ -402,7 +421,7 @@ export function flickDrag(row, doc, touch, { folders, tags, tagOrder, onDone }) 
     const reduced = reducedMotion();
     const veil = document.createElement('div'); veil.className = 'fk-veil';
     document.body.appendChild(veil); document.body.classList.add('fk-open');
-    const dock = buildDock(veil, { folders, tags });
+    const dock = buildDock(veil, { folders, tags, trash: true });
     requestAnimationFrame(() => veil.classList.add('show'));
     const th = row.querySelector('.doc-thumb')?.getBoundingClientRect() || row.getBoundingClientRect();
     const card = document.createElement('div'); card.className = 'fk-card mini'; card.innerHTML = cardHtml(doc);
@@ -432,7 +451,7 @@ export function flickDrag(row, doc, touch, { folders, tags, tagOrder, onDone }) 
         if (t) {
           // Treffer: Fach leuchtet kurz, dann schließt der Fächer; die Zeile klappt weich zu, wenn sie die Liste verlässt
           card.style.opacity = 0;
-          const leaves = t.kind === 'f' && (doc.folder || '') !== before;
+          const leaves = t.kind === 'x' || (t.kind === 'f' && (doc.folder || '') !== before);
           if (leaves && !reduced) { const mg = await import('./magnet.js'); mg.collapseRow(row, false); }
           else row.classList.remove('fk-lifted');
           setTimeout(closeVeil, reduced ? 0 : 240);
