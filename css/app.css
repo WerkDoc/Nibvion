@@ -295,7 +295,7 @@ svg.layer .eraser-dot.hover { fill: rgba(255,255,255,.12); stroke: rgba(40,42,48
 /* ---------- Sheets ---------- */
 .backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: calc(100 + var(--sd, 0) * 2); opacity: 0; transition: opacity .3s; }
 .backdrop.show { opacity: 1; }
-.sheet { position: fixed; left: 0; right: 0; bottom: var(--kb); z-index: calc(101 + var(--sd, 0) * 2); background: var(--bg2); border-radius: 26px 26px 0 0; padding: 8px 18px calc(var(--safe-bottom) + 18px); max-height: 88vh; overflow-y: auto; transform: translateY(105%); transition: transform var(--spring-sheet-ms, .42s) var(--spring-sheet, var(--ease)), bottom .25s; will-change: transform; box-shadow: 0 -10px 40px rgba(0,0,0,.35); }
+.sheet { position: fixed; left: 0; right: 0; bottom: calc(0px - var(--vvo, 0px)); z-index: calc(101 + var(--sd, 0) * 2); background: var(--bg2); border-radius: 26px 26px 0 0; padding: 8px 18px calc(var(--safe-bottom) + 18px); max-height: 88vh; overflow-y: auto; transform: translateY(105%); transition: transform var(--spring-sheet-ms, .42s) var(--spring-sheet, var(--ease)); will-change: transform; box-shadow: 0 -10px 40px rgba(0,0,0,.35); }
 .sheet.show { transform: none; }
 .sheet .grab { width: 40px; height: 5px; border-radius: 3px; background: var(--line2); margin: 2px auto 10px; }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
@@ -1543,7 +1543,7 @@ svg.layer .handle-ic { fill: none; stroke: #fff; stroke-width: 1.6; stroke-linec
    v1.48.1: Öffnen mit cubic-bezier statt Feder-linear() – iOS rechnet das komplett auf der GPU
    (Core Animation), ohne Hauptthread. Kein scale() am Inhalt (würde jedes Bild neu rastern). */
 :root { --sheet-ease: cubic-bezier(.32,.72,0,1); }
-.sheet { transition: transform .5s var(--sheet-ease), bottom .25s; contain: layout style; overscroll-behavior-y: contain; }
+.sheet { transition: transform .5s var(--sheet-ease); contain: layout style; overscroll-behavior-y: contain; }
 .backdrop { will-change: opacity; }
 /* Lange Menüs (z. B. ⋯ einer PDF): Zeilen unterhalb des Bildschirms erst zeichnen, wenn sie ins Bild scrollen */
 .sheet .menu > .row:nth-child(n+11) { content-visibility: auto; contain-intrinsic-size: auto 65px; }
@@ -1554,7 +1554,7 @@ svg.layer .handle-ic { fill: none; stroke: #fff; stroke-width: 1.6; stroke-linec
 .doc-row:has(.doc-more:active):active { transform: none; box-shadow: var(--depth); }
 .doc-more { transition: transform .18s var(--ease), background .18s; }
 .doc-more:active { transform: scale(.86); background: rgba(127,127,140,.14); }
-.sheet.closing { transition: transform .32s cubic-bezier(.32,0,.67,0), bottom .25s; }
+.sheet.closing { transition: transform .32s cubic-bezier(.32,0,.67,0); }
 .sheet > .menu, .sheet > .menu-grid, .sheet > .asset-grid, .sheet > .page-grid, .sheet > .btn-row { transition: opacity .3s ease .04s, transform .5s var(--sheet-ease); }
 .sheet:not(.show) > :is(.menu, .menu-grid, .asset-grid, .page-grid, .btn-row) { opacity: .55; transform: translate3d(0, 14px, 0); }
 .sheet.closing > :is(.menu, .menu-grid, .asset-grid, .page-grid, .btn-row) { transition: opacity .2s, transform .3s ease-in; }
@@ -3736,7 +3736,10 @@ svg.layer .vpin-pop .vpin { transform-box: fill-box; transform-origin: center; a
 @media (prefers-reduced-motion: reduce) { .ftk, .scrub-flip, .vn-shake { transition: none; animation: none; } }
 
 /* Sheet mit Tastatur: Höhe an den sichtbaren Bereich anpassen, Inhalt bleibt scrollbar */
-.kb-open .sheet { max-height: calc(var(--vvh, 100vh) - 12px); -webkit-overflow-scrolling: touch; }
+/* Tastatur: Fenster bleibt stehen (iOS-Verschiebung wird über --vvo ausgeglichen), die Tastatur
+   legt sich darüber; Polster unten = Tastaturhöhe, damit jedes Feld darüber gescrollt werden kann.
+   Kurze Fenster wachsen dadurch nach oben über die Tastatur (weich per FLIP in ui.js). */
+.kb-open .sheet { padding-bottom: calc(var(--kbpad, 0px) + 18px); -webkit-overflow-scrolling: touch; }
 /* Passwort-Dialoge mit Tastatur: kompakt, damit beide Felder + Buttons sichtbar bleiben */
 .kb-open .pin.pw .pin-lock, .kb-open .pin.pw .pin-s, .kb-open .pin.tv .tv-warn { display: none; }
 .kb-open .pin.pw .pin-t { margin-top: 6px; }
