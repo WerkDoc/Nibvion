@@ -135,7 +135,7 @@ export async function coverRatio(pdf) {
  * Die Bytes werden schon beim Öffnen vorbereitet – so ist „Teilen“ beim Tippen sofort bereit
  * (iOS erlaubt navigator.share nur direkt nach einem Tipp).
  */
-export async function shareDialog({ name, sub = '', ratio = 0.707, cover, thumb = '', getBytes, share, download }) {
+export async function shareDialog({ name, sub = '', ratio = 0.707, cover, thumb = '', getBytes, share, download, booklet }) {
   const { sheet, busy, toast, haptic } = await import('./ui.js');
   const { icon } = await import('./icons.js');
   let bytesP = null;
@@ -159,7 +159,8 @@ export async function shareDialog({ name, sub = '', ratio = 0.707, cover, thumb 
         <button class="btn" data-dl>${icon('download')} Sichern</button>
         <button class="btn primary" data-sh>${icon('share')} Teilen</button>
       </div>
-      ${navigator.canShare ? `<button class="btn" data-img style="width:100%;margin-top:10px">${icon('image')} Als Bilder teilen (WhatsApp)</button>` : ''}`,
+      ${navigator.canShare ? `<button class="btn" data-img style="width:100%;margin-top:10px">${icon('image')} Als Bilder teilen (WhatsApp)</button>` : ''}
+      ${booklet ? `<button class="btn" data-bk style="width:100%;margin-top:10px">${icon('book')} Als Broschüre drucken (Booklet)</button>` : ''}`,
     onMount(el, api) {
       card = tiltCard(el.querySelector('[data-card]'), { src: thumb, ratio });
       cover?.().then(u => card?.setSrc(u)).catch(() => {});
@@ -167,6 +168,8 @@ export async function shareDialog({ name, sub = '', ratio = 0.707, cover, thumb 
       el.querySelector('[data-dl]').onclick = () => run(download, api);
       const bi = el.querySelector('[data-img]');
       if (bi) bi.onclick = () => run((b, n) => shareAsImages(b, n), api);
+      const bk = el.querySelector('[data-bk]');
+      if (bk) bk.onclick = () => { haptic(); api.close(); booklet(); };
     },
     onClose: () => { card?.destroy(); card = null; },
   });

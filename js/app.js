@@ -39,8 +39,9 @@ import { saveCard } from './savecard.js';
 import { lockSvg, vaultLock } from './vaultlock.js';
 import { ONLINE_MODES, onlineReady, testOnline } from './online.js';
 import { arcMenu, closeArc } from './arcmenu.js';
+import { progBar } from './readprog.js';
 
-export const VERSION = '1.115.0';
+export const VERSION = '1.116.0';
 const $ = id => document.getElementById(id);
 
 applyTheme();
@@ -286,7 +287,7 @@ async function renderRecents() {
       <div class="doc-thumb" style="background-image:url('${d.thumb || ''}')"></div>
       <button class="doc-info" data-open>
         <div class="doc-name">${d.fav ? `<span class="doc-fav">${icon('heartFill')}</span>` : ''}${esc(d.name)}</div>
-        <div class="doc-meta">${fmtDate(d.updated)} · ${fmtSize(d.size || 0)} · ${d.pages || 1} S.${d.objects?.length ? '<span class="doc-badge">bearbeitet</span>' : ''}</div>
+        <div class="doc-meta">${fmtDate(d.updated)} · ${fmtSize(d.size || 0)} · ${d.pages || 1} S.${d.objects?.length ? '<span class="doc-badge">bearbeitet</span>' : ''}</div>${progBar(d)}
       </button>
       <button class="doc-more" data-more aria-label="Mehr">${icon('more')}</button>
     </div>`).join('');
@@ -319,6 +320,7 @@ async function docMenu(d) {
         ['ocr', 'Text erkennen (OCR)', 'scan', 'c-teal'],
         ['text', 'Text extrahieren', 'textScan', 'c-blue'],
         ['hf', 'Kopf- & Fußzeile', 'text', 'c-orange'], ['crop', 'Zuschneiden / A4', 'fit', 'c-blue'], ['labelcrop', 'Label / Bon zuschneiden', 'fit', 'c-orange'], ['thermo', 'Thermobon restaurieren', 'wand', 'c-orange'], ['blankpages', 'Leere Seiten entfernen', 'pageBlank', 'c-violet'], ['spreads', 'Doppelseiten teilen', 'spread', 'c-teal'], ['poster', 'Poster-Druck', 'grid', 'c-violet'],
+        ['booklet', 'Broschüren-Druck', 'book', 'c-orange'], ['deskew', 'Begradigen', 'rotate', 'c-teal'],
         ['wm', 'Wasserzeichen', 'drop', 'c-violet'], ['compress', 'Komprimieren', 'compress', 'c-green'], ['protect', 'Mit Passwort schützen', 'shieldLock', 'c-orange'],
         ['flipbook', 'Als 3D-Flipbook (.html)', 'book', 'c-orange'], ['gif', 'Als animiertes GIF', 'gif', 'c-violet'],
         ['word', 'Als Word exportieren', 'word', 'c-blue'], ['excel', 'Als Excel exportieren', 'excel', 'c-green'], ['rename', 'Umbenennen', 'rename', 'c-gray'], ['del', 'Löschen', 'trash', 'c-red']]
@@ -345,6 +347,8 @@ async function docMenu(d) {
         if (a === 'blankpages') return blankTool(d);
         if (a === 'spreads') return spreadSheet(d);
         if (a === 'poster') return posterSheet(d);
+        if (a === 'booklet') return lazyTool('./booklet.js', 'bookletTool', d);
+        if (a === 'deskew') return lazyTool('./deskew.js', 'deskewTool', d);
         if (a === 'compress') return compressSheet(d);
         if (a === 'ocr') return ocrDoc(d);
         if (a === 'text') return textFromDoc(d);
@@ -411,6 +415,8 @@ const TOOL_GROUPS = [
     { id: 'duplex', label: 'Duplex sortieren', sub: 'Vorder- & Rückseiten in die richtige Reihenfolge', icon: 'duplex', c: 'c-orange' },
     { id: 'spreads', label: 'Doppelseiten teilen', sub: 'Buch- & Heft-Scans in Einzelseiten', icon: 'spread', c: 'c-teal' },
     { id: 'poster', label: 'Poster-Druck (Kacheln)', sub: 'Große Seite auf mehrere A4-Blätter', icon: 'grid', c: 'c-violet' },
+    { id: 'booklet', label: 'Broschüren-Druck (Booklet)', sub: 'Als gefaltetes Heft drucken – Seiten in Druck-Reihenfolge auf A4 quer', icon: 'book', c: 'c-orange' },
+    { id: 'deskew', label: 'Begradigen / Deskew', sub: 'Schief gescannte Seiten automatisch gerade drehen – mit Feinregler', icon: 'rotate', c: 'c-teal' },
     { id: 'links', label: 'Links verwalten', sub: 'Webadressen klickbar machen oder Links entfernen', icon: 'link', c: 'c-blue' },
     { id: 'blankpages', label: 'Leere Seiten entfernen', sub: 'Leere Rückseiten automatisch erkennen', icon: 'pageBlank', c: 'c-violet' },
   ] },
@@ -456,7 +462,7 @@ const TOOL_GROUPS = [
 // Kurze Namen für die Kacheln (lange Namen + Beschreibung stehen weiter in TOOL_GROUPS)
 const TOOL_SHORT = {
   workflows: 'Workflows', mappe: 'Bewerbungs­mappe', dupefinder: 'Dubletten-Finder', radar: 'Rechnungs-Radar', taxzip: 'Steuer­berater-Paket', thermo: 'Bon restaurieren', edit: 'PDF bearbeiten', comment: 'Kommen­tieren', draw: 'Zeichnen', sign: 'Unter­schreiben', form: 'Formular', measure: 'Messen', crop: 'Zuschneiden',
-  spreads: 'Doppel­seiten teilen', poster: 'Poster-Druck', links: 'Links', blankpages: 'Leere Seiten weg',
+  spreads: 'Doppel­seiten teilen', poster: 'Poster-Druck', booklet: 'Broschüre', deskew: 'Begradigen', links: 'Links', blankpages: 'Leere Seiten weg',
   merge: 'Zusammen­fügen', extract: 'Seiten extrahieren', hitpages: 'Treffer-Seiten', split: 'Aufteilen', compare: 'Vergleichen', blank: 'Leeres PDF', fold3d: '3D-Falten', flipbook: '3D-Flipbook',
   gif: 'PDF → GIF', pdf2excel: 'PDF → Excel', ocr: 'Text erkennen', protect: 'Passwort', sigs: 'Unter­schriften', stamps: 'Stempel',
   ppt: 'PowerPoint → PDF', duplex: 'Duplex sortieren', text: 'Text extra­hieren', compress: 'Kompri­mieren', wm: 'Wasser­zeichen', translate: 'Über­setzen', pdf2word: 'PDF → Word', imgscan: 'Bild scannen', pages: 'Seiten verwalten', hf: 'Kopf- & Fußzeile',
@@ -477,7 +483,9 @@ const TOOL_KEYS = {
   sign: 'unterschrift signatur unterzeichnen stempel datum haken ausfüllen', form: 'formular felder ausfüllen antrag',
   pages: 'seiten drehen sortieren löschen reihenfolge verschieben', lightbox: 'leuchttisch lightbox auslegen tisch vergleichen sortieren sammeln mehrere pdfs fotograf', measure: 'messen maßstab plan fläche länge umfang meter',
   hf: 'seitenzahl nummerieren kopfzeile fußzeile datum', crop: 'zuschneiden ränder a4 beschneiden', labelcrop: 'label versandlabel dhl hermes dpd ups kassenbon bon quittung beleg zuschneiden beschneiden auto', duplex: 'duplex vorderseite rückseite sortieren',
-  spreads: 'doppelseite buch heft teilen', poster: 'poster kacheln groß drucken a4', links: 'link url webadresse',
+  spreads: 'doppelseite buch heft teilen', poster: 'poster kacheln groß drucken a4',
+  booklet: 'broschüre broschur booklet heft heftchen ausschießen ausschiessen sattelheftung falten drucken duplex a5 buch programmheft',
+  deskew: 'begradigen deskew schief schräg gerade drehen ausrichten scan foto neigung winkel korrigieren', links: 'link url webadresse',
   blankpages: 'leer leere seiten entfernen rückseiten', scan: 'kamera scannen foto dokument fotografieren', imgscan: 'foto bild mediathek scannen gerade',
   img2pdf: 'bilder fotos jpg png heic screenshot pdf', collage: 'collage fotos magazin raster polaroid', merge: 'zusammenfügen verbinden kombinieren mehrere',
   extract: 'seiten bereiche extrahieren auswählen herausziehen auszug neue pdf',
@@ -663,6 +671,8 @@ function runTool(id) {
     case 'links': return docPicker('Links verwalten', 'Webadressen und E-Mail-Adressen im Text klickbar machen – oder alle Links entfernen.', linksSheet);
     case 'spreads': return docPicker('Doppelseiten teilen', 'Gescannte Doppelseiten (Bücher, Hefte) werden in der Mitte geteilt.', spreadSheet);
     case 'poster': return docPicker('Poster-Druck (Kacheln)', 'Wähle das PDF mit dem Plan, Schnittmuster oder Plakat.', posterSheet);
+    case 'booklet': return docPicker('Broschüren-Druck', 'Die Seiten werden für ein gefaltetes Heft angeordnet: doppelseitig drucken, in der Mitte falten, fertig.', d => lazyTool('./booklet.js', 'bookletTool', d));
+    case 'deskew': return docPicker('Begradigen', 'Schief gescannte oder abfotografierte Seiten werden automatisch gerade gedreht – mit Vorher/Nachher und Feinregler.', d => lazyTool('./deskew.js', 'deskewTool', d));
     case 'blankpages': return docPicker('Leere Seiten entfernen', 'Alle Seiten werden geprüft – auch gescannte leere Rückseiten mit Papier-Rauschen.', blankTool);
     case 'labelcrop': return docPicker('Label / Bon zuschneiden', 'Versandlabels (DHL, Hermes …) und Kassenbons auf A4: Die Seite wird automatisch auf den bedruckten Bereich beschnitten. Das Original bleibt erhalten.', labelCropDoc);
     case 'crop': return docPicker('Seiten zuschneiden', 'Ränder abschneiden oder alle Seiten auf DIN A4 bringen.', cropSheet);
@@ -1143,6 +1153,7 @@ async function shareDoc(d) {
     ratio, thumb: d.thumb || '',
     cover: async () => { try { return await coverImage(await pdf(), 220); } finally { close(); } },
     getBytes: bytes, share: shareBytes, download: downloadBytes,
+    booklet: (d.pages || 1) > 1 ? () => lazyTool('./booklet.js', 'bookletTool', d) : null,
   });
 }
 
