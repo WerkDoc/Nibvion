@@ -397,7 +397,7 @@ async function flickMode() {
 const list0 = () => $('files-list') || document;
 function holdToFlick(r, d) {
   let st = null;
-  const reset = () => { clearTimeout(st?.timer); r.classList.remove('fk-arm'); st = null; };
+  const reset = () => { clearTimeout(st?.timer); clearTimeout(st?.pre); r.classList.remove('fk-arm'); st = null; };
   const arm = () => { if (!st) return; st.armed = true; r._lp = true; haptic(); r.classList.add('fk-arm'); };
   // Modul und Ziele schon beim Gedrückthalten laden, damit das Ziehen ohne Verzögerung (synchron) startet
   const go = async t => {
@@ -409,14 +409,18 @@ function holdToFlick(r, d) {
       const mg = s.mg || await import('./magnet.js');
       return mg.magnetDrag(r, d, t, { rows, onDone: () => renderFiles() }).finally(() => { r._drag = false; });
     }
-    const fk = s.fk || await import('./flick.js'), tg = s.tg || await s.targets;
+    const fk = s.fk || await import('./flick.js'), tg = s.tg || await (s.targets || flickTargets());
     fk.flickDrag(r, d, t, { ...tg, onDone: () => renderFiles() }).finally(() => { r._drag = false; });
   };
   const start = (x, y, id) => {
     r._lp = false;
     const s = st = { x, y, id, armed: false, timer: setTimeout(arm, 450) };
-    import('./flick.js').then(m => { s.fk = m; }); import('./magnet.js').then(m => { s.mg = m; });
-    s.targets = flickTargets().then(v => (s.tg = v));
+    // Erst vorladen, wenn der Finger kurz ruht: beim normalen Scrollen (reset nach > 8 px) entfällt
+    // so der IndexedDB-Zugriff (db.all('assets')) bei jeder Berührung einer Zeile
+    s.pre = setTimeout(() => {
+      import('./flick.js').then(m => { s.fk = m; }); import('./magnet.js').then(m => { s.mg = m; });
+      s.targets = flickTargets().then(v => (s.tg = v));
+    }, 150);
   };
   r.addEventListener('touchstart', e => {
     if (sel || e.touches.length > 1 || e.target.closest('[data-more]')) return reset();

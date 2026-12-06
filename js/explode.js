@@ -35,7 +35,7 @@ async function ensurePatch(page) {
     const c = document.createElement('canvas'); c.width = c.height = 4;
     const v = page.getViewport({ scale: 1 });
     const task = page.render({ canvasContext: c.getContext('2d'), viewport: page.getViewport({ scale: 4 / Math.max(v.width, v.height) }) });
-    await task.promise;
+    try { await task.promise; } finally { c.width = c.height = 0; }
     const gfx = task._internalRenderTask?.gfx;
     const proto = gfx && Object.getPrototypeOf(gfx);
     if (!proto || typeof proto.constructPath !== 'function' || typeof proto.showText !== 'function') return false;
@@ -145,45 +145,48 @@ async function renderLayers(pdf, pageNo, width) {
   const stats = { bg: 0, image: 0, text: 0, invis: 0, vector: 0, annot: 0, imgCover: 0 };
   const out = {};
   const ok = await ensurePatch(page);
-  const mk = () => { const c = document.createElement('canvas'); c.width = Math.floor(vp.width); c.height = Math.floor(vp.height); return c; };
-  const AM = pdfjsLib.AnnotationMode || {};
-  if (!ok) {
-    // Ohne Weiche: ganze Seite als eine Ebene (Text/Bilder können nicht getrennt werden)
-    const c = mk();
-    await page.render({ canvasContext: c.getContext('2d'), viewport: vp, annotationMode: AM.ENABLE_STORAGE ?? 3, annotationStorage: pdf.annotationStorage }).promise;
-    out.bg = c; out.split = false;
-  } else {
-    for (const pass of ['bg', 'image', 'text', 'vector', 'annot']) {
-      const c = mk(); c._nibPass = pass; c._nibStats = stats;
-      await page.render({
-        canvasContext: c.getContext('2d'), viewport: vp,
-        background: pass === 'bg' ? '#ffffff' : 'rgba(0,0,0,0)',
-        annotationMode: pass === 'annot' ? (AM.ENABLE_STORAGE ?? 3) : (AM.DISABLE ?? 0),
-        annotationStorage: pdf.annotationStorage,
-      }).promise;
-      c._nibPass = null;
-      out[pass] = c;
+  const made = [];                                   // alle Ebenen-Leinwände – bei Fehler sofort wieder frei
+  const mk = () => { const c = document.createElement('canvas'); c.width = Math.floor(vp.width); c.height = Math.floor(vp.height); made.push(c); return c; };
+  try {
+    const AM = pdfjsLib.AnnotationMode || {};
+    if (!ok) {
+      // Ohne Weiche: ganze Seite als eine Ebene (Text/Bilder können nicht getrennt werden)
+      const c = mk();
+      await page.render({ canvasContext: c.getContext('2d'), viewport: vp, annotationMode: AM.ENABLE_STORAGE ?? 3, annotationStorage: pdf.annotationStorage }).promise;
+      out.bg = c; out.split = false;
+    } else {
+      for (const pass of ['bg', 'image', 'text', 'vector', 'annot']) {
+        const c = mk(); c._nibPass = pass; c._nibStats = stats;
+        await page.render({
+          canvasContext: c.getContext('2d'), viewport: vp,
+          background: pass === 'bg' ? '#ffffff' : 'rgba(0,0,0,0)',
+          annotationMode: pass === 'annot' ? (AM.ENABLE_STORAGE ?? 3) : (AM.DISABLE ?? 0),
+          annotationStorage: pdf.annotationStorage,
+        }).promise;
+        c._nibPass = null;
+        out[pass] = c;
+      }
+      out.split = true;
+      // Unsichtbarer Text (OCR über einem Scan): sichtbar machen, damit man ihn als Ebene sieht
+      if (stats.invis > 0 && stats.text < stats.invis * 0.25) {
+        try {
+          const tc = await page.getTextContent(), ctx = out.text.getContext('2d');
+          ctx.fillStyle = 'rgba(47,128,255,.85)'; ctx.textBaseline = 'alphabetic';
+          for (const it of tc.items) {
+            if (!it.str?.trim()) continue;
+            const m = pdfjsLib.Util.transform(vp.transform, it.transform);
+            const fs = Math.hypot(m[2], m[3]); if (fs < 2) continue;
+            ctx.save(); ctx.font = `${fs.toFixed(1)}px -apple-system, system-ui, sans-serif`;
+            const w = ctx.measureText(it.str).width, tw = it.width * s;
+            ctx.translate(m[4], m[5]); if (w > 0 && tw > 0) ctx.scale(tw / w, 1);
+            ctx.fillText(it.str, 0, 0); ctx.restore();
+          }
+          out.ocr = true;
+        } catch {}
+      }
     }
-    out.split = true;
-    // Unsichtbarer Text (OCR über einem Scan): sichtbar machen, damit man ihn als Ebene sieht
-    if (stats.invis > 0 && stats.text < stats.invis * 0.25) {
-      try {
-        const tc = await page.getTextContent(), ctx = out.text.getContext('2d');
-        ctx.fillStyle = 'rgba(47,128,255,.85)'; ctx.textBaseline = 'alphabetic';
-        for (const it of tc.items) {
-          if (!it.str?.trim()) continue;
-          const m = pdfjsLib.Util.transform(vp.transform, it.transform);
-          const fs = Math.hypot(m[2], m[3]); if (fs < 2) continue;
-          ctx.save(); ctx.font = `${fs.toFixed(1)}px -apple-system, system-ui, sans-serif`;
-          const w = ctx.measureText(it.str).width, tw = it.width * s;
-          ctx.translate(m[4], m[5]); if (w > 0 && tw > 0) ctx.scale(tw / w, 1);
-          ctx.fillText(it.str, 0, 0); ctx.restore();
-        }
-        out.ocr = true;
-      } catch {}
-    }
-  }
-  page.cleanup?.();
+  } catch (e) { made.forEach(c => { c.width = c.height = 0; }); throw e; }
+  finally { page.cleanup?.(); }
   return { ...out, stats, w: vp.width, h: vp.height };
 }
 
@@ -269,7 +272,11 @@ export async function explodeView({ pdf, pageNo, info, name = '', objectsSvg, ob
   // ---- Schließen (geht auch, während die Ebenen noch laden) ----
   let resolve; const result = new Promise(r => { resolve = r; });
   let closing = false;
-  const finish = () => { dead = true; ro.disconnect(); cancelAnimationFrame(raf); el.remove(); document.body.classList.remove('xpl-open'); resolve(); };
+  const finish = () => {
+    dead = true; ro.disconnect(); cancelAnimationFrame(raf); el.remove(); document.body.classList.remove('xpl-open');
+    el.querySelectorAll('canvas').forEach(c => { c.width = c.height = 0; });   // Ebenen-Leinwände (bis 5 × ~7 MB)
+    resolve();
+  };
   const close = () => {
     if (closing) return; closing = true;
     haptic();
@@ -287,7 +294,7 @@ export async function explodeView({ pdf, pageNo, info, name = '', objectsSvg, ob
   let L;
   try { L = await renderLayers(pdf, pageNo, Math.max(320, PW * dpr * 1.15)); }
   catch (e) { console.error(e); L = null; }
-  if (closing) return result;
+  if (closing) { for (const k of ['bg', 'image', 'text', 'vector', 'annot']) if (L?.[k]) L[k].width = L[k].height = 0; return result; }
   el.querySelector('.xpl-load').classList.add('done');
   if (!L) { el.querySelector('[data-verdict]').textContent = 'Diese Seite konnte nicht zerlegt werden.'; }
   else {

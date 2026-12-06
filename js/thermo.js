@@ -150,8 +150,9 @@ async function renderPage(pdf, i, { maxSide, maxPx }) {
   c.width = Math.max(1, Math.floor(vp.width)); c.height = Math.max(1, Math.floor(vp.height));
   const ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
-  await page.render({ canvasContext: ctx, viewport: vp }).promise;
-  page.cleanup?.();
+  try { await page.render({ canvasContext: ctx, viewport: vp }).promise; }
+  catch (e) { c.width = c.height = 0; throw e; }              // halbfertige Leinwand nicht liegen lassen
+  finally { page.cleanup?.(); }
   return { c, ctx, wPt: v1.width, hPt: v1.height };
 }
 
@@ -159,8 +160,8 @@ async function renderPage(pdf, i, { maxSide, maxPx }) {
 export async function restorePdf(bytes, pages, level = 'standard', onProgress) {
   const { PDFDocument, pushGraphicsState, popGraphicsState, concatTransformationMatrix, drawObject } = L();
   const pdf = await loadPdf(bytes.slice(0));
-  const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
   try {
+    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });   // im try: pdf.js wird auch bei Fehler beendet
     const list = pages || [...Array(pdf.numPages).keys()];
     for (let n = 0; n < list.length; n++) {
       const i = list[n];
@@ -202,7 +203,7 @@ export async function thermoSheet(d, ctx, { page = 0 } = {}) {
   const N = pdf.numPages;
   let cur = Math.max(0, Math.min(N - 1, page | 0)), level = 'standard', scope = N > 1 ? 'all' : 'page', copy = true, running = false, split = 0.5;
   const cache = new Map();   // Seite → Vorher-Canvas (Vorschau-Auflösung)
-  let closed = false;
+  let closed = false, ro = null;
 
   sheet({
     title: 'Thermobon restaurieren',
@@ -230,17 +231,30 @@ export async function thermoSheet(d, ctx, { page = 0 } = {}) {
         el.querySelectorAll('[data-copy] button').forEach(b => b.classList.toggle('on', (b.dataset.v === '1') === copy));
         const pl = el.querySelector('[data-pl]'); if (pl) pl.textContent = `Seite ${cur + 1} von ${N}`;
       };
-      const setSplit = v => { split = Math.max(0, Math.min(1, v)); ca.style.clipPath = `inset(0 0 0 ${(split * 100).toFixed(2)}%)`; handle.style.left = (split * 100).toFixed(2) + '%'; };
+      let box = null;                // Maße der Vergleichsfläche – einmal je Geste gemessen, nie pro pointermove
+      const measure = () => (box = cmp.getBoundingClientRect());
+      ro = new ResizeObserver(() => { box = null; if (!closed) setSplit(split); });   // Drehen/Seitenformat → Griff neu ausrichten
+      const setSplit = v => {        // Griff per transform (GPU) statt left → kein Layout pro Bewegung
+        split = Math.max(0, Math.min(1, v)); ca.style.clipPath = `inset(0 0 0 ${(split * 100).toFixed(2)}%)`;
+        handle.style.transform = `translate3d(${((split - 0.5) * (box || measure()).width).toFixed(1)}px,0,0)`;
+      };
       let job = 0;
       const preview = async () => {
         const my = ++job;
         wait.classList.add('on');
         try {
-          let src = cache.get(cur);
-          if (!src) { src = await renderPage(pdf, cur, { maxSide: 1500, maxPx: 1.4e6 }); cache.set(cur, src); }
+          const at = cur;
+          let src = cache.get(at);
+          if (src) { cache.delete(at); cache.set(at, src); }   // zuletzt benutzt nach hinten
+          else {
+            src = await renderPage(pdf, at, { maxSide: 1500, maxPx: 1.4e6 });
+            if (closed) { src.c.width = src.c.height = 0; return; }
+            cache.set(at, src);
+            while (cache.size > 3) { const k = cache.keys().next().value; cache.get(k).c.width = cache.get(k).c.height = 0; cache.delete(k); }   // je ~5,6 MB
+          }
           if (my !== job) return;
           const { c } = src, w = c.width, h = c.height;
-          cmp.style.aspectRatio = `${w} / ${h}`;
+          cmp.style.aspectRatio = `${w} / ${h}`; box = null;
           for (const x of [cb, ca]) { x.width = w; x.height = h; }
           cb.getContext('2d').drawImage(c, 0, 0);
           await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
@@ -251,16 +265,16 @@ export async function thermoSheet(d, ctx, { page = 0 } = {}) {
           if (!cmp.dataset.shown && !reducedMotion()) {
             // kleiner Hinweis: Regler einmal hin und her schwingen lassen
             cmp.dataset.shown = '1';
-            const t0 = performance.now();
-            const step = t => { const p = Math.min(1, (t - t0) / 900); setSplit(0.5 + Math.sin(p * Math.PI * 2) * 0.18 * (1 - p)); if (p < 1) requestAnimationFrame(step); };
+            const t0 = performance.now(); measure();
+            const step = t => { if (closed) return; const p = Math.min(1, (t - t0) / 900); setSplit(0.5 + Math.sin(p * Math.PI * 2) * 0.18 * (1 - p)); if (p < 1) requestAnimationFrame(step); };
             requestAnimationFrame(step);
           }
         } catch (e) { if (!closed) { console.error(e); toast('Vorschau fehlgeschlagen', true); } }
         finally { if (my === job) wait.classList.remove('on'); }
       };
       // Vorher/Nachher-Regler ziehen
-      const drag = e => { const r = cmp.getBoundingClientRect(); setSplit((e.clientX - r.left) / r.width); };
-      cmp.addEventListener('pointerdown', e => { if (running) return; cmp.setPointerCapture?.(e.pointerId); drag(e); cmp.classList.add('drag'); });
+      const drag = e => { const r = box || measure(); setSplit((e.clientX - r.left) / r.width); };
+      cmp.addEventListener('pointerdown', e => { if (running) return; cmp.setPointerCapture?.(e.pointerId); measure(); drag(e); cmp.classList.add('drag'); });
       cmp.addEventListener('pointermove', e => { if (cmp.classList.contains('drag')) drag(e); });
       ['pointerup', 'pointercancel'].forEach(ev => cmp.addEventListener(ev, () => cmp.classList.remove('drag')));
 
@@ -295,7 +309,8 @@ export async function thermoSheet(d, ctx, { page = 0 } = {}) {
         }
       };
       setSplit(0.5); paintSeg(); preview();
+      ro.observe(cmp);
     },
-    onClose: () => { closed = true; for (const { c } of cache.values()) { c.width = c.height = 0; } cache.clear(); closePdf(pdf); },
+    onClose: () => { closed = true; ro?.disconnect(); for (const { c } of cache.values()) { c.width = c.height = 0; } cache.clear(); closePdf(pdf); },
   });
 }

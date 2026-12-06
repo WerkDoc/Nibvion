@@ -57,14 +57,18 @@ export async function compareSheet(ctx) {
 // ---------- Rendern & Diff ----------
 async function renderPage(pdf, no, width) {
   const p = await pdf.getPage(no);
-  const v1 = p.getViewport({ scale: 1 });
-  const vp = p.getViewport({ scale: width / v1.width });
   const c = document.createElement('canvas');
-  c.width = Math.round(width); c.height = Math.max(1, Math.round(vp.height));
-  const g = c.getContext('2d', { willReadFrequently: true });
-  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
-  await p.render({ canvasContext: g, viewport: vp }).promise;
-  return c;
+  try {
+    const v1 = p.getViewport({ scale: 1 });
+    const vp = p.getViewport({ scale: width / v1.width });
+    c.width = Math.round(width); c.height = Math.max(1, Math.round(vp.height));
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    await p.render({ canvasContext: g, viewport: vp }).promise;
+    return c;
+  } catch (e) { c.width = c.height = 0; throw e; }
+  // Hintergrund-Vergleich läuft über ALLE Seiten: dekodierte Bilder sofort wieder freigeben
+  finally { try { p.cleanup(); } catch {} }
 }
 
 function blank(w, h) {
@@ -187,11 +191,15 @@ async function compareView(da, db_, ctx) {
   async function load(i) {
     if (S.cache?.i === i && S.cache.w === renderW()) return S.cache;
     freeCache();
-    const w = renderW();
+    const w = renderW(), my = S.loadGen = (S.loadGen || 0) + 1;
     const [a, b] = await Promise.all([
       i < pa.numPages ? renderPage(pa, i + 1, w) : null,
       i < pb.numPages ? renderPage(pb, i + 1, w) : null,
     ]);
+    // Geschlossen oder beim schnellen Blättern überholt → eigene Leinwände sofort frei (sonst verwaisen sie);
+    // ein älteres Ergebnis im Cache wird ersetzt und freigegeben
+    if (!S.alive || my !== S.loadGen) { for (const c of [a, b]) if (c) c.width = c.height = 0; return null; }
+    freeCache();
     const h = Math.max(a?.height || 0, b?.height || 0) || Math.round(w * 1.414);
     S.cache = { i, w, a: a || blank(w, h), b: b || blank(w, h), onlyA: !b, onlyB: !a, d: null, info: null };
     return S.cache;
@@ -206,7 +214,7 @@ async function compareView(da, db_, ctx) {
     inner.classList.add('loading');
     let C;
     try { C = await load(i); } catch (e) { console.error(e); if (gen === S.gen) { inner.classList.remove('loading'); toast('Seite konnte nicht gezeichnet werden', true); } return; }
-    if (gen !== S.gen || !S.alive) return;
+    if (gen !== S.gen || !S.alive || !C) return;
     if (!C.info) { const r = diffCanvases(C.a, C.b, { draw: true }); C.d = r.canvas; C.info = r; S.scan[i] = { ratio: r.ratio, boxes: r.boxes.length, only: C.onlyA ? 'A' : C.onlyB ? 'B' : '' }; paintPages(); }
     inner.classList.remove('loading');
     inner.innerHTML = '';
@@ -265,7 +273,7 @@ async function compareView(da, db_, ctx) {
       try {
         const w = 420;
         const [a, b] = await Promise.all([i < pa.numPages ? renderPage(pa, i + 1, w) : null, i < pb.numPages ? renderPage(pb, i + 1, w) : null]);
-        if (!S.alive || S.scanGen !== gen0) return;
+        if (!S.alive || S.scanGen !== gen0) { if (a) a.width = a.height = 0; if (b) b.width = b.height = 0; return; }
         if (!S.scan[i]) {
           const r = diffCanvases(a, b, { draw: false });
           S.scan[i] = { ratio: r.ratio, boxes: r.boxes.length, only: !b ? 'A' : !a ? 'B' : '' };

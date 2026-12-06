@@ -130,7 +130,7 @@ export async function formSheet(d, ctx) {
       <div class="row" style="padding:12px 2px 2px;border:0"><span class="row-main"><span class="row-title">Formular fixieren</span><span class="row-sub" style="display:block">Eingaben fest einbrennen, nicht mehr änderbar</span></span>
         <div class="seg" data-fix><button data-v="0" class="on">Aus</button><button data-v="1">An</button></div></div>
       <div class="btn-row"><button class="btn primary" data-ok>${icon('check')} Formular speichern</button></div>`,
-    onClose: () => { closeBeamer(); closePdf(pdf); },
+    onClose: () => { closeBeamer(); for (const { c } of cache.values()) c.width = c.height = 0; cache.clear(); closePdf(pdf); },
     onMount(el, api) {
       const cv = el.querySelector('[data-cv]'), g = cv.getContext('2d');
       const info = el.querySelector('[data-info]'), panel = el.querySelector('[data-panel]');
@@ -146,8 +146,15 @@ export async function formSheet(d, ctx) {
         c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
         const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
         // Felder selbst zeichnen wir – deshalb ohne Formular-Darstellung rendern
-        await p.render({ canvasContext: x, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE_FORMS }).promise;
+        try { await p.render({ canvasContext: x, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE_FORMS }).promise; }
+        catch (e) { c.width = c.height = 0; throw e; }
+        finally { p.cleanup(); }
         cache.set(i, { c, s });
+        // Beim Durchblättern nicht alle Seiten behalten (iOS-Speicher): älteste Bilder freigeben
+        for (const [k, old] of cache) {
+          if (cache.size <= 3) break;
+          if (k !== i && old !== base) { old.c.width = old.c.height = 0; cache.delete(k); }
+        }
         return cache.get(i);
       };
 

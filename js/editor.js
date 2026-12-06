@@ -792,7 +792,7 @@ async function renderPageNow(i) {
   if (!p.force && Math.abs(p.rs - rs) < 0.01) return;
   p.force = false;                                        // erzwungenes Neuzeichnen (Ebenen-Filter) erledigt
   p.task?.cancel?.();
-  let c = null, beat = null;
+  let c = null, beat = null, page = null;
   const S = `Seite ${i + 1}`;
   // Herzschlag: läuft die App noch, wird der letzte Schritt jede Sekunde mit Wartezeit neu notiert.
   // So zeigt „Letzter Absturz“, ob iOS die App beendet hat (kurze Zeit) oder sie hängen blieb (lange Zeit).
@@ -802,7 +802,7 @@ async function renderPageNow(i) {
     beat = setInterval(() => { const s = Math.round((Date.now() - since) / 1000); if (s >= 1) crumb(`${step} (läuft seit ${s} s)`); }, 1000);
     if (!p.on || E.closing || !E.pdf) return;
     mark(`${S}: wird geladen`);
-    const page = await E.pdf.getPage(i + 1);
+    page = await E.pdf.getPage(i + 1);
     const vp = page.getViewport({ scale: rs });
     c = document.createElement('canvas');
     c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
@@ -824,12 +824,13 @@ async function renderPageNow(i) {
     old.width = old.height = 0;
     p.canvas = c; p.rs = rs; c = null;
     p.el.querySelector('.ph')?.remove();
-    page.cleanup();                                         // dekodierte Bilder sofort wieder freigeben
     crumb(`${S} fertig`);
   } catch (err) {
     if (err?.name !== 'RenderingCancelledException') { console.warn(err); crumb(`${S}: Fehler – ${String(err?.message || err).slice(0, 80)}`); }
   }
-  finally { clearInterval(beat); if (c) c.width = c.height = 0; }  // abgebrochene Canvas sofort freigeben (iOS)
+  // abgebrochene Canvas sofort freigeben (iOS); dekodierte Bilder der Seite auch bei Abbruch/Aushängen freigeben
+  // (pdf.js räumt erst auf, wenn kein Zeichenauftrag der Seite mehr läuft)
+  finally { clearInterval(beat); if (c) c.width = c.height = 0; try { page?.cleanup(); } catch {} }
 }
 // Beim Scrollen gedrosselt das Seitenfenster nachziehen (weit entfernte Seiten aushängen = Speicher frei)
 function sweepFar() { syncSoon(); }
@@ -865,7 +866,11 @@ function currentPage() {
   const a = E.pages[lo].el, b = E.pages[lo + 1]?.el, end = a.offsetTop + a.offsetHeight;
   return b && mid > end && b.offsetTop - mid < mid - end ? lo + 1 : lo;
 }
-function updPageChip() { const c = currentPage(); $('page-label').textContent = `${c + 1} / ${E.pages.length}`; scrubberSync(c); updRing(); pill?.track(c); }
+function updPageChip() {
+  const c = currentPage(), lbl = $('page-label'), t = `${c + 1} / ${E.pages.length}`;
+  if (lbl.textContent !== t) lbl.textContent = t;          // pro Scroll-Ereignis nur bei Seitenwechsel schreiben (kein Reflow)
+  scrubberSync(c); updRing(); pill?.track(c);
+}
 
 // ======================= Modus & Werkzeuge =======================
 function setMode(mode, first) {
@@ -953,6 +958,7 @@ async function loadText(i) {
         const ol = await page.getOperatorList(), OPS = pdfjsLib.OPS;
         for (let k = 0; k < ol.fnArray.length; k++) if (ol.fnArray[k] === OPS.setTextRenderingMode && (ol.argsArray[k][0] & 3) === 3) { invisible = true; break; }
       } catch {}
+      try { page.cleanup(); } catch {}                       // getOperatorList hat alle Bilder der Seite geladen
     }
     E.needOcr[i] = invisible || chars < 5;
     return items;
@@ -1670,6 +1676,7 @@ function sigLines(i) {
         else if (fn === OPS.paintFormXObjectEnd) ctm = stack.pop() || ctm;
         else if (fn === OPS.constructPath) pathLines(a, ol.fnArray[k + 1], ctm, OPS, add);
       }
+      try { page.cleanup(); } catch {}                     // Operatorliste lädt auch alle Bilder der Seite → freigeben
       // b) Unterstrich-Folgen „___“ aus dem Text (genaue Start-/End-X und Y)
       const items = await loadText(i);
       (Array.isArray(items) ? items : []).forEach(it => {

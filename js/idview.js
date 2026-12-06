@@ -42,7 +42,7 @@ const fieldsFor = cat => FIELDS[cat] || FIELDS.other;
 // ---------- Bilder laden / rendern ----------
 const bytesImg = (data, type = 'image/jpeg') => new Promise((res, rej) => {
   const u = URL.createObjectURL(new Blob([data], { type }));
-  const im = new Image(); im.onload = () => { res(im); setTimeout(() => URL.revokeObjectURL(u), 1500); }; im.onerror = rej; im.src = u;
+  const im = new Image(); im.onload = () => { res(im); setTimeout(() => URL.revokeObjectURL(u), 1500); }; im.onerror = e => { URL.revokeObjectURL(u); rej(e); }; im.src = u;
 });
 const canvasBytes = (c, type = 'image/jpeg', q = 0.9) => new Promise(res => c.toBlob(b => b.arrayBuffer().then(res), type, q));
 const copyCanvas = (c, w = c.width, h = c.height) => { const o = document.createElement('canvas'); o.width = w; o.height = h; o.getContext('2d').drawImage(c, 0, 0, w, h); return o; };

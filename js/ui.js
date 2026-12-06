@@ -77,7 +77,7 @@ export function sheet({ title = '', html = '', onMount, onClose, noHead = false 
   sh.querySelectorAll('[data-close]').forEach(b => b.onclick = () => api.close());
   // Wischen nach unten zum Schließen – folgt dem Finger (mit Gummiband nach oben),
   // Loslassen: schneller Wisch oder > 110 px schließt, sonst federt das Sheet zurück
-  let sy = null, dy = 0, vy = 0, lt = 0, ly = 0, dragging = false;
+  let sy = null, dy = 0, vy = 0, lt = 0, ly = 0, dragging = false, bx = '';
   const base = () => matchMedia('(min-width: 700px)').matches ? 'translateX(-50%) ' : '';
   sh.addEventListener('touchstart', e => { if (sh.scrollTop <= 0 && !e.target.closest('textarea,input,canvas,.no-swipe')) { sy = ly = e.touches[0].clientY; dy = 0; vy = 0; dragging = false; lt = performance.now(); } }, { passive: true });
   // Nicht passiv: Beim Ziehen des Sheets wird das native Scrollen/Federn des Inhalts verhindert –
@@ -89,12 +89,12 @@ export function sheet({ title = '', html = '', onMount, onClose, noHead = false 
     if (!dragging) {
       if (!raw) return;                                               // iOS: Entscheidung schon beim 1. touchmove, sonst läuft das native Scrollen
       if (sh.scrollTop > 0 || (raw < 0 && scrollable())) { sy = null; return; }   // Inhalt scrollt normal
-      dragging = true;
+      dragging = true; bx = base();                                   // Media-Query einmal je Geste statt pro touchmove
     }
     if (e.cancelable) e.preventDefault();
     vy = vy * 0.5 + ((y - ly) / Math.max(1, now - lt)) * 0.5; ly = y; lt = now;
     dy = raw > 0 ? raw : -Math.sqrt(-raw) * 2.2;                     // nach oben nur leicht (Gummiband)
-    sh.style.transition = 'none'; sh.style.transform = dy ? `${base()}translate3d(0,${dy.toFixed(1)}px,0)` : '';
+    sh.style.transition = 'none'; sh.style.transform = dy ? `${bx}translate3d(0,${dy.toFixed(1)}px,0)` : '';
   }, { passive: false });
   const end = () => {
     if (sy == null) return; sy = null; if (!dragging) return; dragging = false;

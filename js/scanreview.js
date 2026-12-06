@@ -351,14 +351,14 @@ export function scanReview(opts) {
     C.ro = new ResizeObserver(place); C.ro.observe(img);
     img.addEventListener('load', place);
     // Ziehen am Trenner (oder irgendwo auf dem Bild)
-    let drag = null;
+    let drag = null, dr = null;      // dr: Maße einmal je Geste – pointermove liest kein Layout
     el.addEventListener('pointerdown', e => {
       e.stopPropagation(); C.anim?.cancel(); drag = e.pointerId;
       try { el.setPointerCapture(e.pointerId); } catch {}
-      const r = el.getBoundingClientRect(); set((e.clientX - r.left) / r.width); el.classList.add('drag'); haptic();
+      const r = dr = el.getBoundingClientRect(); set((e.clientX - r.left) / r.width); el.classList.add('drag'); haptic();
     });
-    el.addEventListener('pointermove', e => { if (drag !== e.pointerId) return; const r = el.getBoundingClientRect(); set((e.clientX - r.left) / r.width); });
-    const up = e => { if (drag !== e.pointerId) return; drag = null; el.classList.remove('drag'); };
+    el.addEventListener('pointermove', e => { if (drag !== e.pointerId) return; const r = dr || el.getBoundingClientRect(); set((e.clientX - r.left) / r.width); });
+    const up = e => { if (drag !== e.pointerId) return; drag = null; dr = null; el.classList.remove('drag'); };
     el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
     el.addEventListener('click', e => e.stopPropagation());
     // Einstieg: Trenner gleitet einmal mit Feder hin und her

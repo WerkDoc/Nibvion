@@ -18,7 +18,7 @@ export function initScrubber(host, api) {
   const bar = el.querySelector('[data-bar]');
 
   const pageAt = x => {
-    const r = bar.getBoundingClientRect(), n = api.count();
+    const r = S.geo?.r || bar.getBoundingClientRect(), n = api.count();
     return Math.max(0, Math.min(n - 1, Math.floor((x - r.left) / r.width * n)));
   };
   let lastJ = -1, raf = 0, pending = -1;
@@ -31,12 +31,14 @@ export function initScrubber(host, api) {
   };
   bar.addEventListener('pointerdown', e => {
     e.preventDefault(); bar.setPointerCapture(e.pointerId);
+    // Maße einmal je Geste messen – pointermove liest danach kein Layout mehr (kein Layout-Thrashing)
+    S.geo = { r: bar.getBoundingClientRect(), bw: el.querySelector('[data-bub]').offsetWidth || 130 };
     S.dragging = true; lastJ = -1; el.classList.add('drag'); scrubTo(e.clientX);
   });
   bar.addEventListener('pointermove', e => { if (S.dragging) scrubTo(e.clientX); });
   const up = () => {
     if (!S.dragging) return;
-    S.dragging = false; el.classList.remove('drag');
+    S.dragging = false; S.geo = null; el.classList.remove('drag');
     api.done?.(lastJ >= 0 ? lastJ : api.current());
   };
   bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
@@ -102,7 +104,7 @@ function setCurrent(i) {
   if (!S || i === S.cur) return;
   S.cur = i;
   const n = S.api.count(), cur = S.el.querySelector('[data-cur]'), bar = S.el.querySelector('[data-bar]');
-  const w = bar.clientWidth;
+  const w = S.geo?.r.width || bar.clientWidth;
   cur.style.transform = `translateX(${Math.round((i + 0.5) / n * w)}px)`;
   const img = cur.querySelector('[data-cimg]');
   img.classList.remove('ok'); img.style.backgroundImage = '';
@@ -110,14 +112,14 @@ function setCurrent(i) {
 }
 
 function placeBubble(x, i) {
-  const b = S.el.querySelector('[data-bub]'), bar = S.el.querySelector('[data-bar]'), r = bar.getBoundingClientRect();
-  const bw = b.offsetWidth || 130, half = bw / 2;
+  const b = S.el.querySelector('[data-bub]'), r = S.geo?.r || S.el.querySelector('[data-bar]').getBoundingClientRect();
+  const bw = S.geo?.bw || b.offsetWidth || 130, half = bw / 2;
   const left = Math.max(half + 6, Math.min(innerWidth - half - 6, x)) - r.left;
   b.style.transform = `translateX(${Math.round(left - half)}px)`;
+  if (S.want === i) return;                            // gleiche Seite: Text & Bild stehen schon
+  S.want = i;
   S.el.querySelector('[data-bno]').textContent = i + 1;
   S.el.querySelector('[data-bof]').textContent = `von ${S.api.count()}`;
-  if (S.want === i) return;
-  S.want = i;
   const im = S.el.querySelector('[data-bimg]');
   const key = `${i}@150`;
   if (S.cache.has(key)) { setImg(im, S.cache.get(key)); return; }
@@ -140,7 +142,7 @@ export function toggleScrubber(on = !S?.open) {
   S.open = on;
   S.el.classList.toggle('show', on); S.el.setAttribute('aria-hidden', on ? 'false' : 'true');
   document.getElementById('page-chip')?.classList.toggle('on', on);
-  if (on) { S.pdf = S.api.pdf(); requestAnimationFrame(build); }
+  if (on) { S.pdf = S.api.pdf(); S.want = -1; requestAnimationFrame(build); }   // want zurücksetzen → Blase zeigt aktuelle Seitenzahl
   return on;
 }
 export function scrubberSync(i) { if (S?.open && !S.dragging) setCurrent(i); }

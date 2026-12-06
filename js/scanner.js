@@ -58,6 +58,7 @@ export function detectQuad(img, maxSide = 360) {
     const fine = maxSide >= 440;
     const c = toCanvas(img, maxSide), w = c.width, h = c.height, N = w * h;
     const d = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+    c.width = c.height = 0;                    // Arbeitskopie sofort frei (Kamera-Loop: alle 120 ms eine neue)
     const pv = paperValues(d, N);
     const b = boxBlur(boxBlur(pv, w, h, 1), w, h, 2);
     // Zweiter Kanal gegen Schatten: Wert relativ zum hellsten Wert der Umgebung.
@@ -333,6 +334,7 @@ function edgeContrast(b, w, h, q) {
 function refineQuad(img, q, w, h, lum, ref) {
   const S = 2, c = toCanvas(img, Math.max(w, h) * S), W = c.width, H = c.height;
   const d = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data;
+  c.width = c.height = 0;
   const pv = boxBlur(lum === 1 ? lumValues(d, W * H) : lum === 2 ? colorSim(d, W * H, ref) : paperValues(d, W * H), W, H, 1);
   const sx = W / w, sy = H / h;
   const Q = q.map(([x, y]) => [x * sx, y * sy]);
@@ -427,6 +429,7 @@ export function detectCard(img, g, ratio = 85.6 / 54) {
     const cx = c.getContext('2d', { willReadFrequently: true }); cx.imageSmoothingQuality = 'high';
     cx.drawImage(img, rx, ry, rw, rh, 0, 0, w, h);
     const d = cx.getImageData(0, 0, w, h).data, N = w * h;
+    c.width = c.height = 0;
     // leicht weichzeichnen (Rauschen, Kartenstruktur), dann Sprünge je Richtung
     const ch = [0, 1, 2].map(o => { const a = new Float32Array(N); for (let i = 0; i < N; i++) a[i] = d[i * 4 + o]; return boxBlur(a, w, h, 1); });
     const GX = new Float32Array(N), GY = new Float32Array(N);
@@ -578,6 +581,7 @@ export function warp(img, corners, maxSide = 2200) {
   if (r && r / edgeR < 2.2 && edgeR / r < 2.2) { const base = Math.sqrt(w * h); w = base * Math.sqrt(r); h = base / Math.sqrt(r); }
   const k = Math.min(1, maxSide / Math.max(w, h)); w = Math.max(8, Math.round(w * k)); h = Math.max(8, Math.round(h * k));
   const sd = src.getContext('2d').getImageData(0, 0, sw, sh).data;
+  src.width = src.height = 0;                  // Zwischenkopie (bis ~30 MB) sofort frei – Pixel liegen in sd
   const out = document.createElement('canvas'); out.width = w; out.height = h;
   const octx = out.getContext('2d'); const od = octx.createImageData(w, h); const o = od.data;
   const [a, b, c, d, e, f, g, hh] = squareToQuad(P);
@@ -784,7 +788,9 @@ function paperLevel(c) {
   sctx.putImageData(new ImageData(sdat, sw, sh), 0, 0);
   const bc = document.createElement('canvas'); bc.width = w; bc.height = h;
   const bctx = bc.getContext('2d'); bctx.imageSmoothingQuality = 'high'; bctx.drawImage(sc, 0, 0, w, h);
-  return bctx.getImageData(0, 0, w, h).data;
+  const out = bctx.getImageData(0, 0, w, h).data;
+  sc.width = sc.height = 0; bc.width = bc.height = 0;     // Hilfsleinwände (bis Seitengröße) sofort frei
+  return out;
 }
 
 function minFilter(src, w, h, r) {
@@ -1007,6 +1013,9 @@ export function enhance(c, mode, adj = NO_ADJ) {
   return c;
 }
 
+// Zwischenstufe ersetzen: alte Leinwand sofort freigeben (iOS wartet sonst auf die Speicherbereinigung)
+const next = (a, b) => { if (b !== a && a) a.width = a.height = 0; return b; };
+
 export function render(item, filter, maxSide, adj) {
   // Online-Scan (js/online.js): fertiges Ergebnis von TextIn, nur noch drehen + eigene Anpassungen
   if (filter === 'online') {
@@ -1021,12 +1030,12 @@ export function render(item, filter, maxSide, adj) {
         const k = Math.min(1, maxSide / Math.max(w, h)); w = Math.round(w * k); h = Math.round(h * k);
         const rc = document.createElement('canvas'); rc.width = w; rc.height = h;
         const rx = rc.getContext('2d'); rx.imageSmoothingQuality = 'high'; rx.drawImage(oc, 0, 0, w, h);
-        oc = rc;
+        oc = next(oc, rc);
       }
       const ox = oc.getContext('2d'), od = ox.getImageData(0, 0, oc.width, oc.height);
       cleanBorders(od.data, oc.width, oc.height, innerPaper(od.data, oc.width, oc.height));   // schwarze Kantenstriche weg
       ox.putImageData(od, 0, 0);
-      return enhance(rotateCanvas(oc, item.rot || 0), '', adj);
+      return enhance(next(oc, rotateCanvas(oc, item.rot || 0)), '', adj);
     }
     filter = 'ai';
   }
@@ -1036,16 +1045,17 @@ export function render(item, filter, maxSide, adj) {
   }
   // KI-geglättete Seite (js/ai.js) verwenden, wenn vorhanden und zum Zuschnitt passend
   if (item.ai && item._ai?.canvas && item._ai.key === JSON.stringify(item.corners)) {
-    return enhance(rotateCanvas(toCanvas(item._ai.canvas, maxSide), item.rot || 0), filter, adj);
+    const ac = toCanvas(item._ai.canvas, maxSide);
+    return enhance(next(ac, rotateCanvas(ac, item.rot || 0)), filter, adj);
   }
   let c = warp(item.img, item.corners, maxSide);
   // Begradigen: Feld einmal je Zuschnitt auf kleiner Kopie schätzen, dann in jeder Größe anwenden
   if (item.straighten !== false) {
     const key = JSON.stringify(item.corners);
-    if (item._stKey !== key) { item._st = estimateStraighten(warp(item.img, item.corners, 1000)); item._stKey = key; }
-    if (item._st) c = applyStraighten(c, item._st);
+    if (item._stKey !== key) { const sm = warp(item.img, item.corners, 1000); item._st = estimateStraighten(sm); sm.width = sm.height = 0; item._stKey = key; }
+    if (item._st) c = next(c, applyStraighten(c, item._st));
   }
-  c = rotateCanvas(c, item.rot || 0);
+  c = next(c, rotateCanvas(c, item.rot || 0));
   return enhance(c, filter, adj);
 }
 

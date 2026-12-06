@@ -120,7 +120,8 @@ async function thumbs(pdf, list, H = 150) {
       const c = document.createElement('canvas');
       c.width = Math.max(1, Math.round(vp.width)); c.height = Math.max(1, Math.round(vp.height));
       const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
-      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      try { await page.render({ canvasContext: ctx, viewport: vp }).promise; }
+      catch (e) { c.width = c.height = 0; throw e; }          // fehlgeschlagene Vorschau nicht liegen lassen
       map.set(no, c);
     } catch (e) { console.warn('Vorschau Seite', no, e); }
     finally { try { page?.cleanup(); } catch {} }
@@ -186,7 +187,7 @@ export async function bookletTool(d, ctx = {}, opt = {}) {
   try { th = await thumbs(pdf, [...new Set(first.flatMap(s => [s.left, s.right]))]); } catch {}
   busy(false);
   const base = safePart((d.name || 'Dokument').replace(/\.pdf$/i, '')) || 'Dokument';
-  let running = false, closed = false;
+  let running = false, closed = false, prevEl = null;
 
   sheet({
     title: 'Broschüren-Druck',
@@ -204,9 +205,13 @@ export async function bookletTool(d, ctx = {}, opt = {}) {
       <input class="field" data-name autocomplete="off" autocapitalize="off" value="${esc(base + '_Booklet.pdf')}">
       <div class="wf-prog th-prog" data-prog hidden><div class="wf-bar"><i data-bar></i></div><span data-pct>0 %</span></div>
       <div class="btn-row"><button class="btn" data-share aria-label="Drucken oder teilen">${icon('share')} Drucken</button><button class="btn primary" data-save aria-label="In Nibvion speichern">${icon('check')} Speichern</button></div>`,
-    onClose() { closed = true; for (const c of th.values()) c.width = c.height = 0; th.clear(); closePdf(pdf); pdf = null; },
+    onClose() {
+      closed = true; for (const c of th.values()) c.width = c.height = 0; th.clear(); closePdf(pdf); pdf = null;
+      const pe = prevEl;                                       // nach der Schließ-Animation (420 ms) freigeben – kein Aufblitzen
+      setTimeout(() => pe?.querySelectorAll('canvas').forEach(c => { c.width = c.height = 0; }), 450);   // Bogen-Vorschauen (je ~0,8 MB)
+    },
     onMount(el, api) {
-      const prev = el.querySelector('[data-prev]'), sum = el.querySelector('[data-sum]');
+      const prev = prevEl = el.querySelector('[data-prev]'), sum = el.querySelector('[data-sum]');
       const gIn = el.querySelector('[data-gutter]'), gv = el.querySelector('[data-gv]'), marks = el.querySelector('[data-marks]');
       const nameIn = el.querySelector('[data-name]');
       gIn.value = o.gutter; marks.checked = !!o.marks;
@@ -219,6 +224,7 @@ export async function bookletTool(d, ctx = {}, opt = {}) {
         </div>`).join('');
 
       const paint = async () => {
+        if (closed) return;                                   // z. B. Regler-rAF nach dem Schließen: nichts neu anlegen
         el.querySelectorAll('[data-edge] button').forEach(b => b.classList.toggle('on', b.dataset.v === o.edge));
         el.querySelectorAll('[data-rtl] button').forEach(b => b.classList.toggle('on', (b.dataset.v === '1') === !!o.rtl));
         gv.textContent = `${o.gutter} mm`;

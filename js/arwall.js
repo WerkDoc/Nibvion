@@ -93,7 +93,10 @@ export async function arWall({ pdf, page = 0, name = '' }) {
     const vp = p.getViewport({ scale: Math.min(3, 1700 / Math.max(v1.width, v1.height)) });
     const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
     const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
-    await p.render({ canvasContext: g, viewport: vp }).promise; p.cleanup();
+    try { await p.render({ canvasContext: g, viewport: vp }).promise; }
+    catch (e) { c.width = c.height = 0; throw e; }
+    finally { p.cleanup(); }
+    if (tex) tex.width = tex.height = 0;               // alte Textur (bis ~11 MB) sofort frei
     tex = c;
   };
   try { await loadTex(); } catch (e) { console.error(e); toast('Seite konnte nicht gezeichnet werden', true); return; }
@@ -132,7 +135,7 @@ export async function arWall({ pdf, page = 0, name = '' }) {
   document.body.appendChild(el);
   const $ = s => el.querySelector(s);
   const stage = $('[data-stage]'), vid = $('video'), room = $('[data-room]'), anchor = $('[data-anchor]'), frameEl = $('[data-frame]'), paper = $('[data-paper]');
-  let sw = 0, sh = 0, stream = null, camOn = false, lastBlob = null;
+  let sw = 0, sh = 0, stream = null, camOn = false, lastBlob = null, closed = false;
 
   // ---------- Größen ----------
   const paperMM = () => {
@@ -176,7 +179,7 @@ export async function arWall({ pdf, page = 0, name = '' }) {
     if (!navigator.mediaDevices?.getUserMedia) { if (!quiet) toast('Keine Kamera verfügbar – Wandhintergrund aktiv', true); return false; }
     try {
       stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
-      if (!el.isConnected) { stopCam(); return false; }
+      if (closed || !el.isConnected) { stopCam(); return false; }   // während der Freigabe-Abfrage geschlossen
       vid.srcObject = stream; try { await vid.play(); } catch {}
       vid.hidden = false; room.hidden = true; camOn = true; return true;
     } catch (e) {
@@ -274,6 +277,7 @@ export async function arWall({ pdf, page = 0, name = '' }) {
     const q = quad(-w / 2, -h / 2, w, h); g.beginPath(); q.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.stroke(); g.restore();
     const fl = $('[data-flash]'); fl.classList.remove('go'); void fl.offsetWidth; fl.classList.add('go');
     const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.9));
+    c.width = c.height = 0;
     if (!blob) return toast('Foto konnte nicht gespeichert werden', true);
     lastBlob = blob;
     const box = $('[data-last]'); box.hidden = false; const im = box.querySelector('img'); if (im.src.startsWith('blob:')) URL.revokeObjectURL(im.src); im.src = URL.createObjectURL(blob);
@@ -296,11 +300,18 @@ export async function arWall({ pdf, page = 0, name = '' }) {
   requestAnimationFrame(() => el.classList.add('in'));
   startCam(true).then(ok => { $('[data-cam]').classList.toggle('on', ok); if (!ok) toast('Keine Kamera – neutraler Wandhintergrund aktiv'); });
 
+  // App im Hintergrund → Kamera sofort freigeben (Knopf zeigt danach „aus“, Wandhintergrund übernimmt)
+  const onVis = () => { if (document.hidden && camOn) { stopCam(); $('[data-cam]').classList.remove('on'); } };
+  document.addEventListener('visibilitychange', onVis);
+
   return new Promise(resolve => {
     const done = () => {
-      window.removeEventListener('resize', measure); stopCam();
+      if (closed) return; closed = true;
+      window.removeEventListener('resize', measure); document.removeEventListener('visibilitychange', onVis); stopCam();
       const im = el.querySelector('.ar-last img'); if (im?.src.startsWith('blob:')) URL.revokeObjectURL(im.src);
-      el.classList.remove('in'); setTimeout(() => el.remove(), 250); resolve();
+      el.classList.remove('in');
+      setTimeout(() => { el.remove(); room.width = room.height = 0; if (tex) tex.width = tex.height = 0; tex = null; }, 250);
+      resolve();
     };
     $('[data-x]').onclick = done;
   });

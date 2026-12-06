@@ -100,7 +100,13 @@ export async function gifSheet(d) {
       el.querySelector('[data-save]').onclick = () => run(false);
       el.querySelector('[data-share]').onclick = () => run(true);
     },
-    onClose() { alive = false; gen++; clearTimeout(timer); setTimeout(() => { cache.clear(); closePdf(pdf); }, 500); },
+    onClose() {
+      alive = false; gen++; clearTimeout(timer);
+      setTimeout(() => {
+        for (const j of cache.values()) Promise.resolve(j).then(c => { if (c) c.width = c.height = 0; }, () => {});
+        cache.clear(); closePdf(pdf);
+      }, 500);
+    },
   });
 
   // ---------- Seiten & Zeitleiste ----------
@@ -109,9 +115,14 @@ export async function gifSheet(d) {
     const k = RES[S.res].px / Math.max(v.width, v.height);
     return { W: Math.round(v.width * k) & ~1, H: Math.round(v.height * k) & ~1 };
   }
+  // Seitenbilder (HD: ~5 MB je Seite) begrenzt halten: nur aktuelle Größe, höchstens CACHE_MAX, zuletzt benutzt zuletzt
+  const CACHE_MAX = 24;
+  const evict = k => { const j = cache.get(k); cache.delete(k); Promise.resolve(j).then(c => { if (c) c.width = c.height = 0; }, () => {}); };
   async function pageCanvas(i, W, H) {
-    const key = `${i}@${W}x${H}`;
-    if (cache.has(key)) return cache.get(key);
+    const key = `${i}@${W}x${H}`, size = `@${W}x${H}`;
+    if (cache.has(key)) { const j = cache.get(key); cache.delete(key); cache.set(key, j); return j; }
+    for (const k of [...cache.keys()]) if (!k.endsWith(size)) evict(k);      // andere Auflösung → frei
+    while (cache.size >= CACHE_MAX) evict(cache.keys().next().value);
     const job = (async () => {
       const p = await pdf.getPage(i + 1), v = p.getViewport({ scale: 1 });
       const k = Math.min(W / v.width, H / v.height), vp = p.getViewport({ scale: k });
@@ -119,8 +130,10 @@ export async function gifSheet(d) {
       const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
       const pc = document.createElement('canvas'); pc.width = Math.round(vp.width); pc.height = Math.round(vp.height);
       const pg = pc.getContext('2d'); pg.fillStyle = '#fff'; pg.fillRect(0, 0, pc.width, pc.height);
-      await p.render({ canvasContext: pg, viewport: vp }).promise;
-      g.drawImage(pc, Math.round((W - pc.width) / 2), Math.round((H - pc.height) / 2));
+      try {
+        await p.render({ canvasContext: pg, viewport: vp }).promise;
+        g.drawImage(pc, Math.round((W - pc.width) / 2), Math.round((H - pc.height) / 2));
+      } finally { pc.width = pc.height = 0; p.cleanup(); }   // Hilfsleinwand & dekodierte Bilder sofort frei
       return c;
     })();
     cache.set(key, job);
@@ -139,9 +152,11 @@ export async function gifSheet(d) {
   }
   async function drawFrame(g, fr, W, H) {
     const A = await pageCanvas(fr.a, W, H);
+    if (!A?.width) return;                                  // inzwischen freigegeben (Auflösung gewechselt / geschlossen)
     g.globalAlpha = 1; g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
     if (fr.b == null) { g.drawImage(A, 0, 0); return; }
     const B = await pageCanvas(fr.b, W, H);
+    if (!A.width || !B?.width) return;
     if (fr.fx === 'fade') { g.drawImage(A, 0, 0); g.globalAlpha = fr.t; g.drawImage(B, 0, 0); g.globalAlpha = 1; }
     else {
       const x = Math.round(W * fr.t);

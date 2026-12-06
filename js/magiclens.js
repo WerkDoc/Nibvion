@@ -243,15 +243,16 @@ export function magicLens(ctx) {
       const page = await ctx.pdfPage(hit.i);
       const vp = page.getViewport({ scale: k, offsetX: -x0 * k, offsetY: -y0 * k });
       await page.render({ canvasContext: x, viewport: vp }).promise;
+      try { page.cleanup(); } catch {}                         // dekodierte Bilder freigeben (große Scans)
       done = true;
     } catch (e) { console.warn('Lupe: Ausschnitt rendern', e); }
     if (!done && hit.p.canvas?.width) {
       const sx = hit.p.canvas.width / g.info.w;
       x.drawImage(hit.p.canvas, x0 * sx, y0 * sx, w * sx, h * sx, 0, 0, c.width, c.height);
     }
-    const { lensWords } = await import('./ocr.js');
-    const words = await lensWords(c);
-    c.width = c.height = 0;
+    let words;
+    try { const { lensWords } = await import('./ocr.js'); words = await lensWords(c); }
+    finally { c.width = c.height = 0; }                        // auch bei OCR-Fehler freigeben
     const lines = new Map();
     for (const wd of words) {
       const mx = (wd.b[0] + wd.b[2]) / 2, my = (wd.b[1] + wd.b[3]) / 2;

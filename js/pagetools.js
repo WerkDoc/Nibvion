@@ -123,9 +123,24 @@ async function loadPreview(bytes) {
       const vp = p.getViewport({ scale: width / v.width });
       const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
       const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
-      await p.render({ canvasContext: x, viewport: vp }).promise;
+      try { await p.render({ canvasContext: x, viewport: vp }).promise; }
+      catch (e) { c.width = c.height = 0; throw e; }
+      finally { p.cleanup(); }                                 // dekodierte Seitenbilder sofort frei
       return { img: c, W: v.width, H: v.height };
     },
+  };
+}
+// Vorschau-Seiten (900 px ≈ 4,5 MB je Seite) nur begrenzt halten – älteste Leinwand wird sofort freigegeben
+function previewCache(pv, width, max = 4) {
+  const m = new Map(), free = pg => { if (pg?.img) pg.img.width = pg.img.height = 0; };
+  return {
+    get(no) {
+      if (m.has(no)) { const j = m.get(no); m.delete(no); m.set(no, j); return j; }
+      const j = pv.page(no, width); m.set(no, j); j.catch(() => { if (m.get(no) === j) m.delete(no); });
+      while (m.size > max) { const k = m.keys().next().value, o = m.get(k); m.delete(k); o.then(free, () => {}); }
+      return j;
+    },
+    clear() { for (const j of m.values()) j.then(free, () => {}); m.clear(); },
   };
 }
 
@@ -141,8 +156,8 @@ export async function headerFooterSheet(d) {
     slots: { hL: { kind: 'none' }, hC: { kind: 'none' }, hR: { kind: 'none' }, fL: { kind: 'none' }, fC: { kind: 'n/N' }, fR: { kind: 'none' } },
     size: 10, color: HF_COLORS.schwarz, bold: false, margin: 12, range: 'all', from: 1, to: pv.total, countFromStart: false, copy: true,
   }, saved || {}, { to: pv.total, copy: true });
-  let area = 'f', cur = 1, cache = {};
-  const total = pv.total;
+  let area = 'f', cur = 1;
+  const total = pv.total, cache = previewCache(pv, 900);
   sheet({
     title: 'Kopf- & Fußzeile',
     html: `<div class="wm-prev hf-prev"><canvas data-cv></canvas></div>
@@ -176,7 +191,8 @@ export async function headerFooterSheet(d) {
       let slot = 'fC';
       const plan = () => hfPlan(st, total);
       const draw = async () => {
-        const pg = cache[cur] || (cache[cur] = await pv.page(cur));
+        const pg = await cache.get(cur);
+        if (!pg.img.width) return;                             // inzwischen freigegeben (Sheet zu)
         if (cv.width !== 900) cv.width = 900;
         const hgt = Math.round(900 * pg.H / pg.W); if (cv.height !== hgt) cv.height = hgt;
         const pl = plan().find(p => p.page === cur);
@@ -244,7 +260,7 @@ export async function headerFooterSheet(d) {
       };
       paint();
     },
-    onClose() { closePdf(pv.pdf); },
+    onClose() { cache.clear(); closePdf(pv.pdf); },
   });
 }
 
@@ -328,9 +344,10 @@ export async function cropSheet(d) {
   try { bytes = await ctx.docBytes(d); pv = await loadPreview(bytes); }
   catch (e) { console.error(e); busy(false); return toast('PDF konnte nicht geladen werden', true); }
   busy(false);
-  const total = pv.total, cache = {};
+  const total = pv.total, cache = previewCache(pv, 700);
   const crops = Array(total).fill(null);
-  let cur = 1, scope = 'all', copy = true, auto = false;
+  let cur = 1, scope = 'all', copy = true, auto = false, job = false;
+  const release = () => { cache.clear(); closePdf(pv.pdf); };
   const f0 = () => ({ l: 0, t: 0, r: 0, b: 0 });
   let f = f0();
   sheet({
@@ -358,7 +375,8 @@ export async function cropSheet(d) {
         dim.style.clipPath = `polygon(0 0,100% 0,100% 100%,0 100%,0 0,${L0}% ${T0}%,${L0}% ${B0}%,${R0}% ${B0}%,${R0}% ${T0}%,${L0}% ${T0}%)`;
       };
       const show = async () => {
-        const pg = cache[cur] || (cache[cur] = await pv.page(cur, 700));
+        const pg = await cache.get(cur);
+        if (!pg.img.width) return;
         img.src = pg.img.toDataURL('image/jpeg', 0.85);
         page.style.aspectRatio = `${pg.W} / ${pg.H}`;
         f = crops[cur - 1] ? { ...crops[cur - 1] } : (scope === 'all' && crops.find(Boolean) && !auto ? { ...crops.find(Boolean) } : f0());
@@ -397,7 +415,8 @@ export async function cropSheet(d) {
       boxEl.querySelectorAll('[data-h]').forEach(hd => hd.onpointerdown = e => drag(e, hd.dataset.h));
       boxEl.onpointerdown = e => { if (!e.target.dataset.h) drag(e, ''); };
       el.querySelector('[data-auto]').onclick = async () => {
-        const pg = cache[cur] || (cache[cur] = await pv.page(cur, 700));
+        const pg = await cache.get(cur);
+        if (!pg.img.width) return;
         f = detectMargins(pg.img); crops[cur - 1] = { ...f }; auto = true; haptic(); paintBox(); hint();
         if (!(f.l || f.t || f.r || f.b)) toast('Keine weißen Ränder gefunden');
       };
@@ -408,6 +427,7 @@ export async function cropSheet(d) {
       ctx.bindCopy(el, () => copy, v => { copy = v; });
       el.querySelector('[data-ok]').onclick = async () => {
         if (!(f.l || f.t || f.r || f.b) && !crops.some(c => c && (c.l || c.t || c.r || c.b))) return toast('Bitte erst den Rahmen ziehen oder „Weiße Ränder entfernen“', true);
+        job = true;                              // PDF bleibt offen, bis die Randerkennung fertig ist
         api.close(); busy(true, 'Seiten werden zugeschnitten …');
         try {
           let list;
@@ -416,14 +436,14 @@ export async function cropSheet(d) {
             list = [];
             for (let i = 1; i <= total; i++) {
               busy(true, `Ränder werden erkannt … ${i}/${total}`);
-              const pg = cache[i] || (cache[i] = await pv.page(i, 700));
-              list.push(detectMargins(pg.img));
+              list.push(detectMargins((await cache.get(i)).img));
             }
           } else list = Array(total).fill({ ...f });
           const out = await cropPdf(bytes, list);
           const id = await ctx.storeResult(d, out, 'Zugeschnitten', copy);
           busy(false); await ctx.renderRecents(); toast('Seiten zugeschnitten'); ctx.openDoc(id);
         } catch (e) { console.error(e); busy(false); toast('Zuschneiden fehlgeschlagen', true); }
+        finally { release(); }
       };
       el.querySelector('[data-a4]').onclick = async () => {
         api.close(); busy(true, 'Seiten werden auf A4 gebracht …');
@@ -435,6 +455,6 @@ export async function cropSheet(d) {
       };
       show(); hint();
     },
-    onClose() { closePdf(pv.pdf); },
+    onClose() { if (!job) release(); },
   });
 }
