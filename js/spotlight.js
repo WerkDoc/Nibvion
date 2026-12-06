@@ -332,10 +332,12 @@ export function spotlightView({ pdf, pageNo = 1, name = '', apply }) {
         const maxPx = 4.2e6; if (v.width * v.height * sc * sc > maxPx) sc = Math.sqrt(maxPx / (v.width * v.height));
         const vp = page.getViewport({ scale: sc });
         cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
-        await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+        try { await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise; }
+        finally { try { page.cleanup(); } catch {} }           // dekodierte Seitenbilder sofort frei
         if (dead || my !== gen) return;
         pageEl.classList.add('in');
         // Nebel-Vorlage: stark verkleinert = weichgezeichnet (ohne ctx.filter, läuft überall)
+        if (blur) blur.width = blur.height = 0;                // Vorlage der vorigen Seite freigeben
         blur = document.createElement('canvas');
         blur.width = Math.max(8, Math.round(W / 7)); blur.height = Math.max(8, Math.round(H / 7));
         const bg = blur.getContext('2d'); bg.imageSmoothingQuality = 'high';
@@ -414,7 +416,10 @@ export function spotlightView({ pdf, pageNo = 1, name = '', apply }) {
       cancelAnimationFrame(raf); cancelAnimationFrame(pending); ro.disconnect();
       removeEventListener('keydown', onKey);
       el.classList.remove('show');
-      setTimeout(() => { el.remove(); document.body.classList.remove('spl-open'); }, reduced ? 0 : 280);
+      setTimeout(() => {
+        el.remove(); document.body.classList.remove('spl-open');
+        cv.width = cv.height = 0; if (blur) { blur.width = blur.height = 0; blur = null; }   // Seitenbild (bis 4,2 MP) frei
+      }, reduced ? 0 : 280);
       resolve();
     };
     const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); close(); } };

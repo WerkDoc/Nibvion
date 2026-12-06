@@ -192,7 +192,9 @@ export function liveScanner({ startCount = 0, mode: startMode = 'scan', idType: 
       doneBtn.classList.toggle('show', n > 0);
       if (items.length) {
         const last = items[items.length - 1];
-        thumbBtn.style.backgroundImage = `url(${(last.stamp ? last.img : render(last, last.card ? 'card' : 'color', 160)).toDataURL('image/jpeg', 0.7)})`;
+        const tc = last.stamp ? last.img : render(last, last.card ? 'card' : 'color', 160);
+        thumbBtn.style.backgroundImage = `url(${tc.toDataURL('image/jpeg', 0.7)})`;
+        if (tc !== last.img) tc.width = tc.height = 0;          // Mini-Vorschau sofort frei, Foto bleibt
       }
     };
 
@@ -237,6 +239,7 @@ export function liveScanner({ startCount = 0, mode: startMode = 'scan', idType: 
       if (items.length && !(DOC.includes(m) && DOC.includes(mode))) {
         const lbl = CAM_MODES.find(x => x.id === m).label;
         if (!await confirmDlg('Aufnahmen verwerfen?', `${items.length} ${items.length === 1 ? 'Aufnahme geht' : 'Aufnahmen gehen'} verloren, wenn du zu „${lbl}“ wechselst.`, 'Verwerfen')) return;
+        items.forEach(it => { if (it.img instanceof HTMLCanvasElement) it.img.width = it.img.height = 0; if (it.url) URL.revokeObjectURL(it.url); });
         items.length = 0; thumbBtn.style.backgroundImage = ''; updThumb();
       }
       mode = m; haptic(); applyMode();
@@ -258,8 +261,9 @@ export function liveScanner({ startCount = 0, mode: startMode = 'scan', idType: 
     }, { passive: true });
 
     // Videokoordinaten (normiert) ↔ Bildschirm (object-fit: cover)
+    let stW = 0, stH = 0;          // Bühnengröße: im Frame-Loop einmal je Frame gelesen (vor allen Schreibzugriffen)
     const fitInfo = () => {
-      const sw = stage.clientWidth, sh = stage.clientHeight, vw = video.videoWidth || 1, vh = video.videoHeight || 1;
+      const sw = stW || stage.clientWidth, sh = stH || stage.clientHeight, vw = video.videoWidth || 1, vh = video.videoHeight || 1;
       const s = Math.max(sw / vw, sh / vh); return { s, vw, vh, ox: (sw - vw * s) / 2, oy: (sh - vh * s) / 2 };
     };
     const toScreen = ([nx, ny]) => { const f = fitInfo(); return [nx * f.vw * f.s + f.ox, ny * f.vh * f.s + f.oy]; };
@@ -272,6 +276,9 @@ export function liveScanner({ startCount = 0, mode: startMode = 'scan', idType: 
     const loop = t => {
       if (!running) return;
       requestAnimationFrame(loop);
+      // Lesen vor dem Schreiben: sonst erzwingt jedes Frame ein synchrones Layout (Layout-Thrashing)
+      const sw = stage.clientWidth, sh = stage.clientHeight;
+      if (sw !== stW || sh !== stH) { stW = sw; stH = sh; svg.setAttribute('viewBox', `0 0 ${sw} ${sh}`); }
       if (mode === 'stamp') {
         const st = stampText(); stampEl.firstChild.textContent = st.time; stampEl.lastChild.textContent = st.date;
       }
@@ -293,8 +300,6 @@ export function liveScanner({ startCount = 0, mode: startMode = 'scan', idType: 
         if (autoOK() && armed && q && stable >= 7) { armed = false; stable = 0; shoot(); }
       } else if (!usesQuad()) { quad = null; hint.classList.remove('ok'); }
       // Rahmen weich nachführen
-      const sw = stage.clientWidth, sh = stage.clientHeight;
-      svg.setAttribute('viewBox', `0 0 ${sw} ${sh}`);
       if (quad && usesQuad()) {
         const target = quad.map(toScreen);
         shown = shown ? shown.map((p, i) => [p[0] + (target[i][0] - p[0]) * 0.35, p[1] + (target[i][1] - p[1]) * 0.35]) : target;
@@ -425,10 +430,16 @@ export function liveScanner({ startCount = 0, mode: startMode = 'scan', idType: 
       pop.classList.remove('open');
       await sleep(460);
       pop.remove();
+      raw.width = raw.height = 0; enh.width = enh.height = 0;   // Animations-Leinwände (je ~4 MB) sofort frei
     };
 
+    function vis() { if (document.hidden) close(items); }
+    let closed = false;
     const close = v => {
+      if (closed) return; closed = true;
       running = false;
+      document.removeEventListener('visibilitychange', vis);   // sonst hält der Listener alle Aufnahmen fest
+      small.width = small.height = 0; qrCanvas.width = qrCanvas.height = 0;
       removeEventListener('deviceorientation', onTilt);
       document.body.classList.remove('cam-open');
       try { stream.getTracks().forEach(t => t.stop()); } catch {}
@@ -446,8 +457,9 @@ export function liveScanner({ startCount = 0, mode: startMode = 'scan', idType: 
       if (mode === 'qr') {
         try {
           await loadJsQR();
-          const { img } = await loadFileImage(files[0]);
-          const r = decode(img, img.naturalWidth || img.width, img.naturalHeight || img.height);
+          const { img, url } = await loadFileImage(files[0]);
+          let r;
+          try { r = decode(img, img.naturalWidth || img.width, img.naturalHeight || img.height); } finally { URL.revokeObjectURL(url); }
           r?.data ? showQr(r.data) : toast('Kein QR-Code im Bild gefunden', true);
         } catch { toast('Bild konnte nicht gelesen werden', true); }
         return;
@@ -470,8 +482,7 @@ export function liveScanner({ startCount = 0, mode: startMode = 'scan', idType: 
       e.currentTarget.classList.toggle('on', auto); haptic();
       toast(auto ? 'Automatisch auslösen: an' : 'Automatisch auslösen: aus');
     };
-    // App im Hintergrund → Kamera freigeben
-    const vis = () => { if (document.hidden) close(items); };
-    document.addEventListener('visibilitychange', vis, { once: true });
+    // App im Hintergrund → Kamera freigeben (Listener wird in close() wieder entfernt)
+    document.addEventListener('visibilitychange', vis);
   });
 }

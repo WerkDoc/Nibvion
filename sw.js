@@ -1,5 +1,5 @@
 // Nibvion Service Worker – offline-fähig
-const VERSION = 'nibvion-v1.123.0';
+const VERSION = 'nibvion-v1.124.0';
 // Bei Änderungen an Dateien in BIG_PATHS den Namen hochzählen
 const BIG = 'nibvion-big-1';
 // Bibliotheken (lib/*.js) und Icons: eigener Cache, überlebt App-Updates.
@@ -13,6 +13,7 @@ const ASSETS = [
 const LIBS = [
   'lib/pdf.min.js', 'lib/pdf.worker.min.js', 'lib/pdf-lib.min.js',
   'lib/jszip.min.js', 'lib/docx-preview.min.js', 'lib/html2canvas.min.js', 'lib/exceljs.min.js', 'lib/xlsx.core.min.js', 'lib/pdf-lib-crypt.esm.min.js',
+  'lib/jsQR.js',              // QR-Scanner (Kamera) – sonst offline nicht verfügbar; fill(onlyMissing) ergänzt ihn ohne LIB-Wechsel
   'icons/logo.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png',
 ];
 
@@ -79,8 +80,10 @@ self.addEventListener('fetch', e => {
   const fresh = e.request.mode === 'navigate'
     ? fetch(url.href, { cache: 'no-cache', credentials: 'same-origin' })
     : fetch(e.request, { cache: 'no-cache' });
+  // Seitenaufrufe ohne Query ablegen (?shared=…, ?open=…) – sonst sammelt der Cache je Aufruf eine neue Kopie von index.html
+  const key = e.request.mode === 'navigate' ? url.origin + url.pathname : e.request;
   e.respondWith(
-    fresh.then(res => { if (res.ok) { const c = res.clone(); caches.open(VERSION).then(ca => ca.put(e.request, c)); } return res; })
+    fresh.then(res => { if (res.ok) { const c = res.clone(); caches.open(VERSION).then(ca => ca.put(key, c)); } return res; })
       .catch(() => caches.match(e.request, { ignoreSearch: true }).then(r => r || caches.match('index.html')))
   );
 });

@@ -102,7 +102,8 @@ async function renderPage(pdf, i, { maxSide, maxPx }) {
     c.width = Math.max(1, Math.floor(vp.width)); c.height = Math.max(1, Math.floor(vp.height));
     const ctx = c.getContext('2d');
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
-    await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    try { await page.render({ canvasContext: ctx, viewport: vp }).promise; }
+    catch (e) { free(c); throw e; }                       // Fehler/Abbruch: Leinwand nicht liegen lassen
     return { c, wPt: v1.width, hPt: v1.height };
   } finally { try { page.cleanup(); } catch {} }
 }
@@ -117,9 +118,10 @@ const toJpeg = c => new Promise((res, rej) => c.toBlob(b => b ? b.arrayBuffer().
 export async function deskewPdf(bytes, pages, angleOf, onProgress, alive = () => true) {
   const { PDFDocument } = L();
   const pdf = await loadPdf(bytes.slice(0));
-  const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
   let fixed = 0;
   try {
+    // innerhalb von try: scheitert pdf-lib, wird die pdf.js-Instanz trotzdem beendet
+    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
     const list = pages || [...Array(pdf.numPages).keys()];
     for (let k = 0; k < list.length; k++) {
       if (!alive()) return null;
@@ -163,7 +165,7 @@ export async function deskewTool(d, ctx = {}, opt = {}) {
   } catch (e) { console.error(e); busy(false); closePdf(pdf); return toast('PDF konnte nicht geladen werden', true); }
   busy(false);
   const N = pdf.numPages;
-  let cur = Math.max(0, Math.min(N - 1, opt.page | 0)), scope = 'page', copy = !opt.onApply, running = false, split = 0.5, closed = false;
+  let cur = Math.max(0, Math.min(N - 1, opt.page | 0)), scope = 'page', copy = !opt.onApply, running = false, split = 0.5, closed = false, ro = null;
   const auto = new Map();       // Seite → erkannter Korrekturwinkel
   const manual = new Map();     // Seite → von Hand eingestellter Winkel
   let src = null, srcPage = -1, view = null;
@@ -187,7 +189,7 @@ export async function deskewTool(d, ctx = {}, opt = {}) {
       <p class="dk-note">Gedrehte Seiten werden als Bild neu gespeichert. Text bei Bedarf danach mit „Text erkennen (OCR)“ durchsuchbar machen.</p>
       <div class="wf-prog th-prog" data-prog hidden><div class="wf-bar"><i data-bar></i></div><span data-pct>0 %</span></div>
       <div class="btn-row"><button class="btn primary" data-go>${icon('rotate')} Begradigen</button></div>`,
-    onClose() { closed = true; free(src); src = null; free(view?.cb); free(view?.ca); closePdf(pdf); pdf = null; },
+    onClose() { closed = true; ro?.disconnect(); free(src); src = null; free(view?.cb); free(view?.ca); closePdf(pdf); pdf = null; },
     onMount(el, api) {
       const cmp = el.querySelector('[data-cmp]'), cb = el.querySelector('[data-before]'), ca = el.querySelector('[data-after]');
       const grid = el.querySelector('[data-grid]'), wait = el.querySelector('[data-wait]'), handle = el.querySelector('[data-handle]');
@@ -198,11 +200,14 @@ export async function deskewTool(d, ctx = {}, opt = {}) {
         el.querySelectorAll('[data-copy] button').forEach(b => b.classList.toggle('on', (b.dataset.v === '1') === copy));
         const pl = el.querySelector('[data-pl]'); if (pl) pl.textContent = `Seite ${cur + 1} von ${N}`;
       };
+      let box = null;                // Maße der Vergleichsfläche – einmal je Geste gemessen, nie pro pointermove
+      const measure = () => (box = cmp.getBoundingClientRect());
+      ro = new ResizeObserver(() => { box = null; if (!closed) setSplit(split); });   // Drehen/Seitenformat → Griff neu ausrichten
       const setSplit = v => {
         split = Math.max(0, Math.min(1, v));
         const clip = `inset(0 0 0 ${(split * 100).toFixed(2)}%)`;
         ca.style.clipPath = clip; grid.style.clipPath = clip;
-        handle.style.transform = `translate3d(${((split - 0.5) * cmp.clientWidth).toFixed(1)}px,0,0)`;
+        handle.style.transform = `translate3d(${((split - 0.5) * (box || measure()).width).toFixed(1)}px,0,0)`;
       };
       const paintBadge = () => {
         const a = angleFor(cur) ?? 0;
@@ -232,13 +237,13 @@ export async function deskewTool(d, ctx = {}, opt = {}) {
             auto.set(cur, r ? -r.angle : 0);
           }
           const w = src.width, h = src.height;
-          cmp.style.aspectRatio = `${w} / ${h}`;
+          cmp.style.aspectRatio = `${w} / ${h}`; box = null;
           cb.width = w; cb.height = h; cb.getContext('2d').drawImage(src, 0, 0);
           rotateCanvas(src, angleFor(cur) ?? 0, ca);
           paintBadge();
           if (!cmp.dataset.shown && !reducedMotion()) {
             cmp.dataset.shown = '1';
-            const t0 = performance.now();
+            const t0 = performance.now(); measure();
             const step = t => { if (closed) return; const p = Math.min(1, (t - t0) / 900); setSplit(0.5 + Math.sin(p * Math.PI * 2) * 0.18 * (1 - p)); if (p < 1) requestAnimationFrame(step); };
             requestAnimationFrame(step);
           }
@@ -246,8 +251,8 @@ export async function deskewTool(d, ctx = {}, opt = {}) {
         finally { if (my === job) wait.classList.remove('on'); }
       };
 
-      const drag = e => { const r = cmp.getBoundingClientRect(); setSplit((e.clientX - r.left) / r.width); };
-      cmp.addEventListener('pointerdown', e => { if (running) return; cmp.setPointerCapture?.(e.pointerId); drag(e); cmp.classList.add('drag'); });
+      const drag = e => { const r = box || measure(); setSplit((e.clientX - r.left) / r.width); };
+      cmp.addEventListener('pointerdown', e => { if (running) return; cmp.setPointerCapture?.(e.pointerId); measure(); drag(e); cmp.classList.add('drag'); });
       cmp.addEventListener('pointermove', e => { if (cmp.classList.contains('drag')) drag(e); });
       ['pointerup', 'pointercancel'].forEach(ev => cmp.addEventListener(ev, () => cmp.classList.remove('drag')));
 
@@ -293,6 +298,7 @@ export async function deskewTool(d, ctx = {}, opt = {}) {
         }
       };
       requestAnimationFrame(() => setSplit(0.5));
+      ro.observe(cmp);
       paintSeg(); preview();
     },
   });

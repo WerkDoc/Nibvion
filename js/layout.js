@@ -74,7 +74,9 @@ async function thumbCanvas(pdf, no, width) {
   const p = await pdf.getPage(no), v = p.getViewport({ scale: 1 }), vp = p.getViewport({ scale: width / v.width });
   const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
   const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
-  await p.render({ canvasContext: g, viewport: vp }).promise;
+  try { await p.render({ canvasContext: g, viewport: vp }).promise; }
+  catch (e) { c.width = c.height = 0; throw e; }
+  finally { p.cleanup(); }                                   // dekodierte Seitenbilder sofort frei
   return { c, w: v.width, h: v.height };
 }
 
@@ -106,6 +108,7 @@ export async function spreadSheet(d) {
     onMount(el, api) {
       const $ = s => el.querySelector(s);
       $('[data-img]').src = sample.c.toDataURL('image/jpeg', 0.8);
+      sample.c.width = sample.c.height = 0;                    // Leinwand wird danach nicht mehr gebraucht
       ctx.bindCopy(el, () => S.copy, v => S.copy = v);
       const upd = () => {
         const plan = spreadPlan(sizes, S), split = plan.filter(p => p.part === 'left').length;
@@ -258,8 +261,13 @@ export async function posterSheet(d) {
   catch (e) { console.error(e); busy(false); closePdf(pdf); return toast('PDF konnte nicht geladen werden', true); }
   const N = pdf.numPages;
   const S = { page: 0, mode: 'grid', cols: 2, rows: 2, scale: 100, overlap: 10, margin: 6, orient: 'auto', marks: true, overview: true };
-  let T = null;
-  const loadThumb = async () => { T = await thumbCanvas(pdf, S.page + 1, 360); };
+  let T = null, cvEl = null, closed = false;
+  const free = t => { if (t) t.c.width = t.c.height = 0; };
+  const loadThumb = async () => {
+    const old = T, t = await thumbCanvas(pdf, S.page + 1, 360);
+    if (closed) return free(t);                               // Sheet inzwischen zu → nichts mehr halten
+    T = t; if (old !== t) free(old);
+  };
   try { await loadThumb(); } catch { busy(false); closePdf(pdf); return toast('Seite konnte nicht gezeichnet werden', true); }
   busy(false);
   const opt = (k, list, cur, fmt = v => v) => `<div class="seg ps-seg" data-k="${k}">${list.map(v => `<button data-v="${v}" class="${String(v) === String(cur) ? 'on' : ''}">${fmt(v)}</button>`).join('')}</div>`;
@@ -286,8 +294,9 @@ export async function posterSheet(d) {
       <div class="btn-row"><button class="btn" data-ar>${icon('arWall')} An der Wand testen (AR-Vorschau)</button></div>
       <div class="btn-row" style="margin-top:10px"><button class="btn primary" data-ok>${icon('grid')} Poster erstellen</button></div>`,
     onMount(el, api) {
-      const $ = s => el.querySelector(s), cv = $('[data-cv]');
+      const $ = s => el.querySelector(s), cv = cvEl = $('[data-cv]');
       const draw = () => {
+        if (closed || !T?.c.width) return;
         const P = posterPlan({ w: T.w, h: T.h }, S);
         const totW = P.cols * P.sx + P.ov, totH = P.rows * P.sy + P.ov;
         const box = cv.parentElement.clientWidth || 320, maxH = 260, dpr = Math.min(2, devicePixelRatio || 1);
@@ -347,6 +356,10 @@ export async function posterSheet(d) {
       };
       requestAnimationFrame(draw);
     },
-    onClose() { closePdf(pdf); },
+    onClose() {
+      closed = true; closePdf(pdf);
+      const t = T, cv = cvEl;                                  // erst nach der Schließ-Animation leeren
+      setTimeout(() => { free(t); if (cv) cv.width = cv.height = 0; }, 450);
+    },
   });
 }

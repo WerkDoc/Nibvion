@@ -237,10 +237,18 @@ function initPad() {
     if (b.hasAttribute('data-sv')) { haptic(); await save(); return toast('Zum Dokument gespeichert'); }
     if (b.hasAttribute('data-cl')) { haptic(); ta.value = ''; await save(); }
   });
+  // Dokumentwechsel (z. B. über Dokument-Tabs) prüfen – der Takt läuft nur bei offenem Viewer im Vordergrund
+  let iv = 0;
+  const poll = () => {
+    const on = host.classList.contains('open') && !document.hidden;
+    if (on && !iv) iv = setInterval(() => { if (host.classList.contains('open')) load(); }, 1500);
+    else if (!on && iv) { clearInterval(iv); iv = 0; }
+  };
   // Dokumentwechsel / Editor öffnen: Zustand zurücksetzen
-  new MutationObserver(() => { if (!host.classList.contains('open')) { pad.classList.remove('open'); tab.classList.remove('shift'); docId = null; clearSonar(); hideCard(); } else if (docId !== api().doc()?.id) { docId = null; load(); } })
+  new MutationObserver(() => { poll(); if (!host.classList.contains('open')) { pad.classList.remove('open'); tab.classList.remove('shift'); docId = null; clearSonar(); hideCard(); } else if (docId !== api().doc()?.id) { docId = null; load(); } })
     .observe(host, { attributes: true, attributeFilter: ['class'] });
-  setInterval(() => { if (host.classList.contains('open')) load(); }, 1500);
+  document.addEventListener('visibilitychange', poll);   // einmalig (initPad läuft nur beim Start)
+  poll();
 }
 
 export function initViewerKit() {

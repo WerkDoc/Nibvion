@@ -205,18 +205,20 @@ export async function lightbox({ sources: src0 = [], ctx = {} }) {
     while (queue.length && !dead) {
       const { c, width } = queue.shift();
       if (!cards.includes(c) || c.res >= width * 0.9) continue;
+      let page = null, cv = null;
       try {
-        const S = sources[c.s], page = await S.pdf.getPage(c.i + 1);
+        const S = sources[c.s]; page = await S.pdf.getPage(c.i + 1);
         const rot = (page.rotate + c.rot) % 360;
         const v1 = page.getViewport({ scale: 1, rotation: rot });
         let sc = width / v1.width;
         const maxPx = 4.5e6; if (v1.width * v1.height * sc * sc > maxPx) sc = Math.sqrt(maxPx / (v1.width * v1.height));
         const vp = page.getViewport({ scale: sc, rotation: rot });
-        const cv = document.createElement('canvas'); cv.width = Math.ceil(vp.width); cv.height = Math.ceil(vp.height);
+        cv = document.createElement('canvas'); cv.width = Math.ceil(vp.width); cv.height = Math.ceil(vp.height);
         const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
         await page.render({ canvasContext: cx, viewport: vp }).promise;
+        try { page.cleanup(); } catch {}                       // dekodierte Bilder der Seite sofort frei
         const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.92));
-        cv.width = cv.height = 0;
+        cv.width = cv.height = 0; cv = null;
         if (dead || !blob) break;
         const url = URL.createObjectURL(blob);
         const im = new Image(); im.src = url; try { await im.decode(); } catch {}
@@ -226,7 +228,7 @@ export async function lightbox({ sources: src0 = [], ctx = {} }) {
         if (!c.low) { c.low = url; c.lowRes = vp.width; }
         else if (old && old !== c.low) setTimeout(() => URL.revokeObjectURL(old), 400);
         if (c.url !== c.low) { hiRes.delete(c); hiRes.add(c); trim(); }
-      } catch (e) { console.warn(e); c.res = 1e9; }
+      } catch (e) { console.warn(e); c.res = 1e9; if (cv) cv.width = cv.height = 0; try { page?.cleanup(); } catch {} }
     }
     working = false;
   };

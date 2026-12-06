@@ -54,8 +54,10 @@ async function exportFlipbook(d, qual, sound, voice = false) {
       const s = Q.px / Math.max(v.width, v.height), vp = p.getViewport({ scale: s });
       const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
       const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
-      await p.render({ canvasContext: g, viewport: vp }).promise;
-      const pg = { w: c.width, h: c.height, d: c.toDataURL('image/jpeg', Q.q).split(',')[1] };
+      let pg;
+      // dekodierte Bilder & Leinwand je Seite sofort frei – sonst wächst der Speicher über das ganze Dokument
+      try { await p.render({ canvasContext: g, viewport: vp }).promise; pg = { w: c.width, h: c.height, d: c.toDataURL('image/jpeg', Q.q).split(',')[1] }; }
+      finally { c.width = c.height = 0; p.cleanup(); }
       for (const o of pins) {                                   // Sprachnotiz-Pins dieser Seite (Position als Anteil der Seite)
         if (o.page !== i - 1) continue;
         const a = await voiceBase64(d.id, o.id); if (!a) continue;
@@ -63,7 +65,6 @@ async function exportFlipbook(d, qual, sound, voice = false) {
         (pg.pins ||= []).push({ x: +((o.x + o.w / 2) / v.width).toFixed(4), y: +((o.y + o.h / 2) / v.height).toFixed(4), a: audio.length - 1 });
       }
       pages.push(pg);
-      c.width = c.height = 0;
     }
     busy(true, 'Flipbook wird verpackt …');
     const title = d.name.replace(/\.pdf$/i, '');

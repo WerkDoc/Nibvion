@@ -277,7 +277,7 @@ svg.layer .eraser-dot.hover { fill: rgba(255,255,255,.12); stroke: rgba(40,42,48
 .zoom-chip button { width: 40px; height: 38px; display: grid; place-items: center; }
 .zoom-chip .ico { width: 18px; height: 18px; }
 .zoom-chip span { min-width: 46px; text-align: center; }
-.ed-hint { position: absolute; left: 50%; top: calc(var(--safe-top) + 130px); transform: translate(-50%, -10px); background: rgba(20,22,28,.92); color: #fff; padding: 10px 16px; border-radius: 14px; font-size: 13.5px; font-weight: 600; opacity: 0; pointer-events: none; transition: all .3s var(--ease); white-space: nowrap; z-index: 5; box-shadow: var(--shadow); }
+.ed-hint { position: absolute; left: 50%; top: calc(var(--safe-top) + 130px); transform: translate(-50%, -10px); background: rgba(20,22,28,.92); color: #fff; padding: 10px 16px; border-radius: 14px; font-size: 13.5px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .3s var(--ease), transform .3s var(--ease); white-space: nowrap; z-index: 5; box-shadow: var(--shadow); }
 .ed-hint.show { opacity: 1; transform: translate(-50%, 0); }
 
 /* Auswahl-Menü */
@@ -415,9 +415,9 @@ html.splashing, html.splashing body { background: var(--bg); }
 .wm-prev canvas { width: 100%; max-height: 34vh; object-fit: contain; border-radius: 6px; background: #fff; box-shadow: 0 4px 16px rgba(0,0,0,.18); }
 .chips { display: flex; gap: 8px; overflow-x: auto; padding: 10px 2px 2px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .chips::-webkit-scrollbar { display: none; }
-.chip { flex: none; padding: 8px 14px; border-radius: 20px; border: 1px solid var(--line2); font-weight: 700; font-size: 13px; color: var(--text); background: var(--card); transition: all .2s; }
+.chip { flex: none; padding: 8px 14px; border-radius: 20px; border: 1px solid var(--line2); font-weight: 700; font-size: 13px; color: var(--text); background: var(--card); transition: background-color .2s, border-color .2s, color .2s, box-shadow .2s, transform .2s, opacity .2s; }
 .chip.on { background: var(--grad); color: #fff; border-color: transparent; }
-.radio { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--line2); flex: none; transition: all .2s; }
+.radio { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--line2); flex: none; transition: background-color .2s, border-color .2s, box-shadow .2s; }
 #sheet-layer .row.sel .radio { border-color: var(--accent); background: var(--accent); box-shadow: inset 0 0 0 4px var(--bg2); }
 #sheet-layer .row.sel { background: var(--accent-soft); }
 .prot-ic { display: grid; place-items: center; margin: 4px 0 12px; }
@@ -676,7 +676,7 @@ svg.layer .titem.rev { animation: titemIn .45s cubic-bezier(.2,.9,.3,1.2) both; 
 .cam-wrap[data-mode="qr"] .cam-thumb, .cam-wrap[data-mode="stamp"] .cam-gallery { visibility: hidden; }
 .cam-wrap[data-mode="qr"] .cam-done { display: none; }
 /* Ausweis-Schablone */
-.cam-guide { position: absolute; display: none; border-radius: 14px; box-shadow: 0 0 0 9999px rgba(0,0,0,.45); pointer-events: none; transition: all .3s var(--ease); }
+.cam-guide { position: absolute; display: none; border-radius: 14px; box-shadow: 0 0 0 9999px rgba(0,0,0,.45); pointer-events: none; transition: left .3s var(--ease), top .3s var(--ease), width .3s var(--ease), height .3s var(--ease); }
 .cam-wrap.card .cam-guide { display: block; }
 .cam-guide i, .cam-qrbox i { position: absolute; width: 26px; height: 26px; border: 3.5px solid #fff; }
 .cam-guide i:nth-child(1), .cam-qrbox i:nth-child(1) { left: -2px; top: -2px; border-right: 0; border-bottom: 0; border-top-left-radius: 14px; }
@@ -1263,6 +1263,10 @@ body.selecting .fl-cards, body.selecting .fl-actions, body.selecting .fl-fab, bo
 .scrub.drag .scrub-cur { transition: none; }
 .scrub-bubble { position: absolute; left: 0; bottom: 78px; width: 132px; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px; border-radius: 18px; background: var(--glass); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); border: 1px solid var(--line2); box-shadow: 0 18px 40px rgba(0,0,0,.45); opacity: 0; scale: .85; transform-origin: 50% 100%; transition: opacity .18s, scale .25s var(--spring); }
 .scrub.drag .scrub-bubble { opacity: 1; scale: 1; }
+/* Die Blase folgt dem Finger, darunter scrollen die Seiten: ein backdrop-filter müsste jedes Frame neu
+   weichzeichnen → stattdessen fast deckender Hintergrund (gleiche Optik, keine GPU-Last). */
+.scrub-bubble { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(28,31,35,.95); }
+[data-theme="light"] .scrub-bubble { background: rgba(255,255,255,.96); }
 .scrub-bimg { width: 112px; height: 150px; border-radius: 8px; background: #fff center/contain no-repeat; box-shadow: 0 4px 14px rgba(0,0,0,.3); }
 .scrub-bno { display: flex; align-items: baseline; gap: 5px; }
 .scrub-bno b { font-size: 30px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
@@ -3946,7 +3950,7 @@ body.mg-drag { overscroll-behavior: none; }
 .dk-grid { position: absolute; inset: 0; z-index: 1; pointer-events: none; clip-path: inset(0 0 0 50%);
   background-image: linear-gradient(to bottom, rgba(242,92,67,.55) 1px, transparent 1px), linear-gradient(to right, rgba(242,92,67,.35) 1px, transparent 1px);
   background-size: 100% 24px, 24px 100%; }
-.dk-cmp .th-handle { will-change: transform; }
+.th-cmp .th-handle { will-change: transform; }          /* Thermobon & Deskew: Griff läuft per translate3d */
 .dk-angle { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 2px 4px; }
 .dk-badge { display: inline-flex; align-items: center; padding: 5px 11px; border-radius: 12px; background: rgba(242,92,67,.14); color: #F25C43; font-weight: 750; font-size: 13.5px; font-variant-numeric: tabular-nums; transition: background .2s, color .2s; }
 .dk-badge.man { background: #F25C43; color: #fff; }

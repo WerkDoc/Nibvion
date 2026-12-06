@@ -53,8 +53,11 @@ export async function analyzePage(pdf, no, width = 240) {
   const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
   const g = c.getContext('2d', { willReadFrequently: true });
   g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
-  await p.render({ canvasContext: g, viewport: vp }).promise;
+  try { await p.render({ canvasContext: g, viewport: vp }).promise; }
+  catch (e) { c.width = c.height = 0; throw e; }
+  finally { p.cleanup(); }                                   // dekodierte Bilder sofort frei (Stapel mit 100+ Scans)
   const { width: W, height: H } = c, d = g.getImageData(0, 0, W, H).data;
+  const thumb = c.toDataURL('image/jpeg', 0.7); c.width = c.height = 0;
   // Rand (Scanner-Schatten, Lochung, Heftklammer) ignorieren
   const mx = Math.round(W * 0.06), my = Math.round(H * 0.05);
   const lum = new Uint8Array(W * H);
@@ -74,7 +77,7 @@ export async function analyzePage(pdf, no, width = 240) {
   for (const m of vals) dh[Math.max(0, paper - m)]++;
   const dens = new Float32Array(256);
   for (let t = 255, run = 0; t >= 0; t--) { run += dh[t]; dens[t] = run / n; }
-  return { thumb: c.toDataURL('image/jpeg', 0.7), text, dens, paper, w: W, h: H };
+  return { thumb, text, dens, paper, w: W, h: H };
 }
 
 export function isBlank(a, level = 'normal') {
@@ -193,8 +196,9 @@ async function thumbsOf(pdf, width = 130, onEach) {
     const p = await pdf.getPage(i), v = p.getViewport({ scale: 1 }), vp = p.getViewport({ scale: width / v.width });
     const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
     const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
-    await p.render({ canvasContext: g, viewport: vp }).promise;
-    out.push(c.toDataURL('image/jpeg', 0.7)); onEach?.(i, pdf.numPages);
+    try { await p.render({ canvasContext: g, viewport: vp }).promise; out.push(c.toDataURL('image/jpeg', 0.7)); }
+    finally { c.width = c.height = 0; p.cleanup(); }
+    onEach?.(i, pdf.numPages);
   }
   return out;
 }
